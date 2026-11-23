@@ -90,7 +90,36 @@ export function checkoutOnlyDay(checkIn: string, taken: Iterable<string>): strin
     return first
 }
 
-/** Whether the guest calendar greys out `key`: taken nights, except the checkout-only day. */
-export function isTakenForPicking(key: string, taken: ReadonlySet<string>, checkoutOnly: string | null): boolean {
+/**
+ * Whether the guest calendar greys out `key`. Taken nights are greyed out,
+ * except the checkout-only day; and once a check-in is picked, so is every
+ * day after the checkout-only day, since a stay cannot run over a taken night.
+ */
+export function isUnpickable(key: string, taken: ReadonlySet<string>, checkoutOnly: string | null): boolean {
+    if (checkoutOnly !== null && key > checkoutOnly) return true
     return taken.has(key) && key !== checkoutOnly
+}
+
+/** True when any night of a stay, [checkIn, checkOut), is taken. */
+export function stayHasTakenNight(checkIn: string, checkOut: string, taken: ReadonlySet<string>): boolean {
+    for (let day = checkIn; day < checkOut; day = dayAfter(day)) {
+        if (taken.has(day)) return true
+    }
+    return false
+}
+
+/**
+ * What the guest calendar keeps after a click produced the stay
+ * [from, to): the stay itself when all its nights are free; otherwise the
+ * clicked day as a fresh check-in; or null (keep the current selection)
+ * when the clicked day is itself taken.
+ */
+export function settleGuestStay(
+    from: string,
+    to: string,
+    clicked: string,
+    taken: ReadonlySet<string>
+): { from: string; to: string | null } | null {
+    if (!stayHasTakenNight(from, to, taken)) return { from, to }
+    return taken.has(clicked) ? null : { from: clicked, to: null }
 }

@@ -15,7 +15,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { houses, type HouseData } from "@/lib/houses"
 import { savingsPercent, type PricingData } from "@/lib/pricing"
 import { usePolling } from "@/lib/use-polling"
-import { checkoutOnlyDay, isTakenForPicking } from "@/lib/date-ranges"
+import { checkoutOnlyDay, isUnpickable, settleGuestStay } from "@/lib/date-ranges"
 import type { DateRange } from "react-day-picker"
 import Link from "next/link"
 
@@ -130,6 +130,7 @@ export function BookingCard({
 
   // Once check-in is picked, the first taken night after it can still be the
   // checkout: the guest leaves that morning, before the next guest's night.
+  // Days after it are greyed out, since a stay cannot run over a taken night.
   const checkoutOnly = useMemo(
     () => (dateRange?.from ? checkoutOnlyDay(format(dateRange.from, "yyyy-MM-dd"), blockedDates) : null),
     [dateRange?.from, blockedDates]
@@ -138,7 +139,7 @@ export function BookingCard({
   const disabledDates = useMemo(() => {
     return [
       { before: new Date() },
-      (date: Date) => isTakenForPicking(format(date, "yyyy-MM-dd"), blockedDates, checkoutOnly),
+      (date: Date) => isUnpickable(format(date, "yyyy-MM-dd"), blockedDates, checkoutOnly),
     ] as any
   }, [blockedDates, checkoutOnly])
 
@@ -184,11 +185,24 @@ export function BookingCard({
     }
   }, [guests, selectedHouse, otherHouse])
 
-  const handleDateSelect = (range: DateRange | undefined) => {
+  const handleDateSelect = (range: DateRange | undefined, clicked?: Date) => {
     if (!range?.from) {
       setDateRange(undefined)
       setSelectingStart(true)
       return
+    }
+
+    // A stay cannot run over a taken night (e.g. clicking a day before the
+    // check-in, across a booked stretch): start again from the clicked day.
+    if (range.to && clicked) {
+      const key = (d: Date) => format(d, "yyyy-MM-dd")
+      const settled = settleGuestStay(key(range.from), key(range.to), key(clicked), blockedDates)
+      if (!settled) return
+      if (settled.to === null) {
+        setDateRange({ from: clicked, to: undefined })
+        setSelectingStart(false)
+        return
+      }
     }
 
     // react-day-picker v9 sets from and to to the same date on first click
