@@ -75,3 +75,22 @@ export function groupDateRanges(dates: Iterable<string>): DateRange[] {
     }
     return ranges
 }
+
+/**
+ * The day a guest who checks in on `checkIn` may check out on even though it
+ * is taken: the first taken night after check-in. The guest leaves that
+ * morning, so the checkout day is not one of their nights (bookings count
+ * nights as [checkIn, checkOut)). Null when nothing after check-in is taken.
+ */
+export function checkoutOnlyDay(checkIn: string, taken: Iterable<string>): string | null {
+    let first: string | null = null
+    for (const day of taken) {
+        if (day > checkIn && (first === null || day < first)) first = day
+    }
+    return first
+}
+
+/** Whether the guest calendar greys out `key`: taken nights, except the checkout-only day. */
+export function isTakenForPicking(key: string, taken: ReadonlySet<string>, checkoutOnly: string | null): boolean {
+    return taken.has(key) && key !== checkoutOnly
+}

@@ -15,6 +15,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { houses, type HouseData } from "@/lib/houses"
 import { savingsPercent, type PricingData } from "@/lib/pricing"
 import { usePolling } from "@/lib/use-polling"
+import { checkoutOnlyDay, isTakenForPicking } from "@/lib/date-ranges"
 import type { DateRange } from "react-day-picker"
 import Link from "next/link"
 
@@ -127,17 +128,19 @@ export function BookingCard({
   // without the guest having to close and reopen it.
   usePolling(fetchBlockedDates, 30_000, calendarOpen, true)
 
-  const isDateBlocked = useCallback(
-    (date: Date) => blockedDates.has(format(date, "yyyy-MM-dd")),
-    [blockedDates]
+  // Once check-in is picked, the first taken night after it can still be the
+  // checkout: the guest leaves that morning, before the next guest's night.
+  const checkoutOnly = useMemo(
+    () => (dateRange?.from ? checkoutOnlyDay(format(dateRange.from, "yyyy-MM-dd"), blockedDates) : null),
+    [dateRange?.from, blockedDates]
   )
 
   const disabledDates = useMemo(() => {
     return [
       { before: new Date() },
-      (date: Date) => isDateBlocked(date),
+      (date: Date) => isTakenForPicking(format(date, "yyyy-MM-dd"), blockedDates, checkoutOnly),
     ] as any
-  }, [isDateBlocked])
+  }, [blockedDates, checkoutOnly])
 
   const nights = useMemo(() => {
     if (dateRange?.from && dateRange?.to) {
