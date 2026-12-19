@@ -176,7 +176,12 @@ function DayCell({
                 <span className="hidden sm:block absolute top-3 right-2.5 text-[11px] font-bold text-[#A1261A]">{info.clash} stays</span>
             )}
             {note && (
-                <span className={`hidden sm:block absolute bottom-2 left-3 right-1 truncate text-xs ${manual ? "font-bold text-foreground" : "text-muted-foreground"}`}>{note}</span>
+                // The Free note shows on phones too, smaller; the others stay desktop-only
+                <span
+                    className={`${manual ? "hidden sm:block text-xs font-bold text-foreground" : "block text-[10px] sm:text-xs text-muted-foreground"} absolute bottom-1.5 sm:bottom-2 left-1.5 sm:left-3 right-1 truncate`}
+                >
+                    {note}
+                </span>
             )}
         </button>
     )

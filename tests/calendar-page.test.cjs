@@ -401,6 +401,17 @@ test("Both houses: a past night free in both says Both free too", () => {
     assert.ok(!html.includes(">Free<"))
 })
 
+test("the Free note shows on phones too; Blocked stays desktop-only; desktop sizes unchanged", () => {
+    const cell = (day) => ({ blockedBy: day === "2026-12-22" ? ["23"] : [], clash: 0, taken: false, free: day === "2026-12-16", pickable: false, picked: false, pickedBlocked: false })
+    const html = renderMonth({ stays: [], cell })
+    const free = html.match(/<span class="([^"]*)">Free</)[1].split(/\s+/)
+    assert.ok(!free.includes("hidden"))
+    assert.ok(free.includes("block") && free.includes("text-[10px]"))
+    for (const c of ["sm:text-xs", "sm:bottom-2", "sm:left-3", "right-1", "truncate", "text-muted-foreground"]) assert.ok(free.includes(c), c)
+    const blockedNote = html.match(/<span class="([^"]*)">Blocked</)[1].split(/\s+/)
+    for (const c of ["hidden", "sm:block", "text-xs", "font-bold", "text-foreground", "sm:bottom-2", "sm:left-3"]) assert.ok(blockedNote.includes(c), c)
+})
+
 test("a cramped week (stacked bars) shows no Free note", () => {
     const list = stays([booking("A", H23, "2026-12-28", "2027-01-02"), booking("B", H23, "2026-12-29", "2027-01-01")])
     const cell = (day) => ({ blockedBy: [], clash: 0, taken: false, free: day === "2026-12-27" || day === "2026-12-03", pickable: false, picked: false, pickedBlocked: false })
