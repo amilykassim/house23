@@ -271,13 +271,13 @@ export default function AdminDashboardPage() {
             <h1 {...rise(0)} className="m-rise text-[28px] sm:text-[34px] leading-tight font-bold tracking-[-0.02em] text-foreground">Dashboard</h1>
 
             {/* At a glance */}
-            <section aria-label="At a glance" className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-6 gap-3">
-                <div {...rise(1)} className={`${TILE} lg:col-span-3 m-rise m-lift bg-foreground text-background`}>
+            <section aria-label="At a glance" className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-[1.45fr_1.45fr_1fr_1fr_1fr] gap-3">
+                <div {...rise(1)} className={`${TILE} m-rise m-lift bg-foreground text-background`}>
                     <span className="text-[13px] font-semibold text-background/75">Revenue, all time</span>
                     <span className="text-[26px] leading-tight font-bold tracking-[-0.02em] tabular-nums">{formatRwf(shownRevenueRwf)}</span>
                     <span className="text-[13px] text-background/75">≈ {formatUsd(stats.totalRevenue)}</span>
                 </div>
-                <div {...rise(1)} className={`${TILE} lg:col-span-3 m-rise m-lift bg-[#F7F7F7]`}>
+                <div {...rise(1)} className={`${TILE} m-rise m-lift bg-[#F7F7F7]`}>
                     <span className="text-[13px] font-semibold text-muted-foreground">Profit, all time</span>
                     {stats.lifetime ? (
                         <>
@@ -286,26 +286,28 @@ export default function AdminDashboardPage() {
                                 {formatRwf(Math.abs(shownProfitRwf))}
                             </span>
                             <span className="text-[13px] text-muted-foreground">
-                                confirmed bookings minus {formatRwf(stats.lifetime.expenses)} in expenses
+                                after {formatRwf(stats.lifetime.expenses)} in expenses
                             </span>
                         </>
                     ) : (
                         <span className="text-[13px] text-muted-foreground">expenses couldn&apos;t be loaded</span>
                     )}
                 </div>
-                <div {...rise(2)} className={`${TILE} lg:col-span-2 m-rise m-lift bg-[#F7F7F7]`}>
+                <div {...rise(2)} className={`${TILE} m-rise m-lift bg-[#F7F7F7]`}>
                     <span className="text-[13px] font-semibold text-muted-foreground">Bookings</span>
                     <span className="text-[26px] leading-tight font-bold tracking-[-0.02em] text-foreground">{stats.totalBookings}</span>
                     <span className="text-[13px] text-muted-foreground">
-                        {stats.pendingCount > 0 ? `${stats.pendingCount} waiting for review` : "none waiting for review"}
+                        {/* Shorter on desktop, where the five cards share one row */}
+                        <span className="lg:hidden">{stats.pendingCount > 0 ? `${stats.pendingCount} waiting for review` : "none waiting for review"}</span>
+                        <span className="hidden lg:inline">{stats.pendingCount > 0 ? `${stats.pendingCount} to review` : "none to review"}</span>
                     </span>
                 </div>
-                <div {...rise(3)} className={`${TILE} lg:col-span-2 m-rise m-lift bg-[#F7F7F7]`}>
+                <div {...rise(3)} className={`${TILE} m-rise m-lift bg-[#F7F7F7]`}>
                     <span className="text-[13px] font-semibold text-muted-foreground">Occupancy</span>
                     <span className="text-[26px] leading-tight font-bold tracking-[-0.02em] text-foreground">{stats.occupancyRate}%</span>
                     <span className="text-[13px] text-muted-foreground">this month</span>
                 </div>
-                <div {...rise(4)} className={`${TILE} min-[480px]:col-span-2 lg:col-span-2 m-rise m-lift bg-[#F7F7F7]`}>
+                <div {...rise(4)} className={`${TILE} min-[480px]:col-span-2 lg:col-span-1 m-rise m-lift bg-[#F7F7F7]`}>
                     <span className="text-[13px] font-semibold text-muted-foreground">Average stay</span>
                     <span className="text-[26px] leading-tight font-bold tracking-[-0.02em] text-foreground">{plural(stats.avgStay, "night")}</span>
                     <span className="text-[13px] text-muted-foreground">per booking</span>
