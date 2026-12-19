@@ -319,3 +319,16 @@ html.light {
   }
   .admin-motion button:not(:disabled):active { transform: none; }
 }
+
+/* Admin panel: no visible scrollbars (pages and inner scroll areas still
+   scroll by wheel, touch and keyboard). The public site keeps its own. */
+html:has(.admin-motion),
+.admin-motion,
+.admin-motion * {
+  scrollbar-width: none;
+}
+html:has(.admin-motion)::-webkit-scrollbar,
+.admin-motion::-webkit-scrollbar,
+.admin-motion *::-webkit-scrollbar {
+  display: none;
+}

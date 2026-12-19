@@ -392,3 +392,45 @@ test("buildStays without links draws as before: Reserved shown, untouched Not av
         ["airbnb:house-23:2026-12-05:2026-12-07", "closed", "2026-12-05", "2026-12-07"],
     ])
 })
+
+// --- Airbnb's booking window: the far "Not available" stretch is not a stay
+
+const tailEvent = { start: "2027-09-15", end: "2028-12-19", summary: "Airbnb (Not available)" }
+const soonClosed = { start: "2026-12-27", end: "2026-12-29", summary: "Airbnb (Not available)" }
+const farReserved = { start: "2028-01-10", end: "2028-01-12", summary: "Reserved" }
+const windowStays = (blocked = []) =>
+    g.buildStays({ bookings: [], airbnb: { "house-23": [tailEvent, soonClosed, farReserved] }, blocked: { "house-23": blocked }, houses: ["house-23"] })
+
+test("booking window: the stretch running a year or more past today is left out of Coming up", () => {
+    const rows = g.comingUp({ stays: windowStays(), blocked: { "house-23": [] }, houses: ["house-23"], today: "2026-12-19" })
+    assert.deepEqual(rows.map((r) => [r.stay.kind, r.start, r.end]), [
+        ["closed", "2026-12-27", "2026-12-29"],
+        ["reserved", "2028-01-10", "2028-01-12"],
+    ])
+})
+
+test("booking window: it never asks for a look; nights closed soon still do (control)", () => {
+    const stays = windowStays()
+    const tail = stays.find((s) => s.eventKey === "2027-09-15:2028-12-19")
+    const soon = stays.find((s) => s.eventKey === "2026-12-27:2026-12-29")
+    assert.equal(g.needsLook(tail, "2026-12-19", new Set()), false)
+    assert.equal(g.needsLook(soon, "2026-12-19", new Set()), true)
+    assert.equal(g.pastBookingWindow(tail, "2026-12-19"), true)
+    assert.equal(g.pastBookingWindow(soon, "2026-12-19"), false)
+})
+
+test("booking window: every piece of the stretch counts, even when our blocked nights split it", () => {
+    const stays = windowStays(["2027-10-01"]).filter((s) => s.eventKey === "2027-09-15:2028-12-19")
+    assert.equal(stays.length, 2)
+    for (const s of stays) assert.equal(g.pastBookingWindow(s, "2026-12-19"), true)
+})
+
+test("booking window: only 'Not available' counts; a far Airbnb reservation and the month's grey bars stay", () => {
+    const stays = windowStays()
+    assert.equal(g.pastBookingWindow(stays.find((s) => s.kind === "reserved"), "2026-12-19"), false)
+    assert.ok(stays.some((s) => s.eventKey === "2027-09-15:2028-12-19"), "still drawn on the month")
+    assert.equal(g.BOOKING_WINDOW_DAYS, 365)
+    // A closed stretch ending 364 days out is still treated as nights closed by hand
+    const edge = { id: "x", house: "house-23", kind: "closed", checkIn: "2027-11-01", checkOut: "2027-12-18", status: "closed", guestName: null, guests: null, eventKey: "2027-11-01:2027-12-18" }
+    assert.equal(g.pastBookingWindow(edge, "2026-12-19"), false)
+})

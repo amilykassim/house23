@@ -213,6 +213,18 @@ test("the stay panel: 'Edit booking' and no 'empty nights after' line", () => {
     assert.ok(!page.includes("shares dates only"))
 })
 
+test("the stay panel offers no 'Record this booking' on Airbnb's booking-window stretch", () => {
+    const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
+    assert.ok(page.includes('{stay.kind === "closed" && !pastBookingWindow(stay, today) && ('))
+})
+
+test("admin pages hide scrollbars; the public site keeps its own", () => {
+    const css = require("fs").readFileSync(require("path").join(__dirname, "../app/globals.css"), "utf8")
+    assert.ok(/html:has\(\.admin-motion\),\s*\.admin-motion,\s*\.admin-motion \* \{\s*scrollbar-width: none;/.test(css))
+    assert.ok(/html:has\(\.admin-motion\)::-webkit-scrollbar,\s*\.admin-motion::-webkit-scrollbar,\s*\.admin-motion \*::-webkit-scrollbar \{\s*display: none;/.test(css))
+    assert.ok(/html \{\s*scroll-behavior: smooth;\s*scrollbar-width: thin;/.test(css), "the site-wide rule is unchanged")
+})
+
 // --- Modal focus ---
 
 test("Tab wraps from the last control to the first, Shift+Tab the other way", () => {

@@ -243,7 +243,7 @@ export function mergePair(c: DoubleBooking): { booking: CalendarStay; event: Cal
  * unless the event was left open on purpose (`dismissed` event keys).
  */
 export function needsLook(stay: CalendarStay, today: string, dismissed: ReadonlySet<string>): boolean {
-    return stay.kind === "closed" && stay.checkOut > today && !dismissed.has(stay.eventKey ?? eventKey(stay.checkIn, stay.checkOut))
+    return stay.kind === "closed" && stay.checkOut > today && !pastBookingWindow(stay, today) && !dismissed.has(stay.eventKey ?? eventKey(stay.checkIn, stay.checkOut))
 }
 
 /** The weeks (Sunday first) that show `month` ("yyyy-MM"). */
@@ -335,12 +335,28 @@ export interface ComingUpRow {
  * earliest first. Nights a confirmed booking holds are its stay's row, not a
  * blocked run. Pending bookings are left out: they don't hold nights.
  */
+/** A "Not available" stretch running this many days or more past today is Airbnb's booking window, not a stay. */
+export const BOOKING_WINDOW_DAYS = 365
+
+/**
+ * Airbnb closes every night past the host's booking window (often 9 to 12
+ * months ahead) as one "Not available" event running to the end of its feed,
+ * about two years out. Nobody booked those nights: they are left out of
+ * Coming up and never asked about. Judged on the event's own end, so every
+ * piece of that stretch counts, even when our nights split it.
+ */
+export function pastBookingWindow(stay: CalendarStay, today: string): boolean {
+    if (stay.kind !== "closed") return false
+    const end = stay.eventKey?.split(":")[1] || stay.checkOut
+    return daysBetween(today, end) >= BOOKING_WINDOW_DAYS
+}
+
 export function comingUp(args: { stays: CalendarStay[]; blocked: Record<string, Iterable<string>>; houses: string[]; today: string }): ComingUpRow[] {
     const rows: ComingUpRow[] = []
     for (const house of args.houses) {
         const owner = new Map<string, string>()
         for (const s of args.stays) {
-            if (s.house !== house || !holdsNights(s)) continue
+            if (s.house !== house || !holdsNights(s) || pastBookingWindow(s, args.today)) continue
             if (s.checkOut > args.today) {
                 const start = s.checkIn > args.today ? s.checkIn : args.today
                 rows.push({ kind: "stay", house, start, end: s.checkOut, nights: daysBetween(start, s.checkOut), now: s.checkIn <= args.today, stay: s, run: null })

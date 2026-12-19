@@ -28,6 +28,7 @@ import {
     nightsTaken,
     splitPicked,
     whenText,
+    pastBookingWindow,
     type AirbnbEvent,
     type CalendarStay,
     type ComingUpRow,
@@ -1097,7 +1098,7 @@ function StayPanel({
                     </div>
                 )}
             </div>
-            {stay.kind === "closed" && (
+            {stay.kind === "closed" && !pastBookingWindow(stay, today) && (
                 <a
                     href={addBookingHref(stay.house, stay.checkIn, stay.checkOut)}
                     className="min-h-12 rounded-full bg-foreground text-background flex items-center justify-center text-[15px] font-bold no-underline hover:bg-foreground/85"
