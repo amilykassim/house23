@@ -160,6 +160,28 @@ test("a stay closed on Airbnb offers to record it as a booking, dates filled in"
     assert.ok(page.includes("recordHref={addBookingHref(closedOpen.house, closedOpen.checkIn, closedOpen.checkOut)}"))
 })
 
+test("no help text under the legend or in the Airbnb box; the footer only shows to block dates or for a message", () => {
+    const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
+    assert.ok(!page.includes("Click a stay to see it"))
+    assert.ok(!page.includes("Airbnb reservations are imported"))
+    assert.ok(page.includes("{(blockMode || message) && ("))
+    assert.ok(page.includes("Click open nights to block them, or blocked nights to unblock them"))
+})
+
+test("Coming up: a stay going on today says 'Currently hosting'; blocked nights keep 'Now'", () => {
+    const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
+    assert.ok(page.includes('{row.now && row.kind === "stay" ? "Currently hosting" : whenText(row.start, today)}'))
+    assert.equal(g.whenText("2026-12-18", "2026-12-19"), "Now")
+    assert.equal(g.whenText("2026-12-20", "2026-12-19"), "Tomorrow")
+})
+
+test("Stays / Block dates: one white thumb that slides, as on the house switch", () => {
+    const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
+    assert.equal(page.match(/layoutId="calendar-mode-thumb"/g).length, 1)
+    assert.ok(/\{on && \(\s*<motion\.span\s+layoutId="calendar-mode-thumb"/.test(page))
+    assert.ok(!page.includes('${on ? "bg-card shadow'), "the selected button no longer paints its own background")
+})
+
 // --- Modal focus ---
 
 test("Tab wraps from the last control to the first, Shift+Tab the other way", () => {

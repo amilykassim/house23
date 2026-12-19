@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { motion } from "motion/react"
 import { addMonths, format, parseISO } from "date-fns"
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Home, Loader2, Lock, RefreshCw, Settings, TriangleAlert, Unlock } from "lucide-react"
 import { toast } from "sonner"
@@ -435,9 +436,17 @@ export default function AdminCalendarPage() {
                                             disabled={off}
                                             aria-pressed={on}
                                             title={off ? "Pick House 23 or House 22 to block dates" : undefined}
-                                            className={`min-h-10 px-4 rounded-full text-sm font-semibold ${on ? "bg-card shadow-[0_1px_3px_rgba(0,0,0,0.18)] text-foreground" : off ? "text-[#8A8A8A] cursor-not-allowed" : "text-foreground"}`}
+                                            className={`relative min-h-10 px-4 rounded-full text-sm font-semibold ${off ? "text-[#8A8A8A] cursor-not-allowed" : "text-foreground"}`}
                                         >
-                                            {m === "stays" ? "Stays" : "Block dates"}
+                                            {/* The white thumb slides between the two, like the house switch */}
+                                            {on && (
+                                                <motion.span
+                                                    layoutId="calendar-mode-thumb"
+                                                    className="absolute inset-0 rounded-full bg-card shadow-[0_1px_3px_rgba(0,0,0,0.18)]"
+                                                    transition={{ type: "spring", stiffness: 480, damping: 38 }}
+                                                />
+                                            )}
+                                            <span className="relative">{m === "stays" ? "Stays" : "Block dates"}</span>
                                         </button>
                                     )
                                 })}
@@ -497,6 +506,7 @@ export default function AdminCalendarPage() {
 
                         <Legend both={both} view={view} />
 
+                        {(blockMode || message) && (
                         <div className="border-t border-[#EBEBEB] pt-3.5 flex flex-col gap-3">
                             {blockMode && (
                                 <>
@@ -535,11 +545,6 @@ export default function AdminCalendarPage() {
                                     </div>
                                 </>
                             )}
-                            {!blockMode && (
-                                <p className="text-sm text-muted-foreground">
-                                    {both ? "Click a stay to see it. To block dates, pick House 23 or House 22." : "Click a stay to see it, or switch to Block dates to close nights."}
-                                </p>
-                            )}
                             {message && (
                                 <div
                                     role="status"
@@ -549,6 +554,7 @@ export default function AdminCalendarPage() {
                                 </div>
                             )}
                         </div>
+                        )}
                     </section>
 
                     {!loading && <ComingUp rows={rows} both={both} view={view} today={todayKey} leaving={leaving} onShow={showStay} onOpen={(id) => openBooking(id)} onUnblock={unblockRow} />}
@@ -582,7 +588,6 @@ export default function AdminCalendarPage() {
                                 <Settings className="h-5 w-5" />
                             </button>
                         </div>
-                        <p className="text-[13px] leading-relaxed text-muted-foreground">Airbnb reservations are imported and shown with a house mark on the calendar. Press Sync now to refresh.</p>
                         <div className="flex items-center gap-3">
                             <span className="flex-1 text-[13px] text-muted-foreground">{lastSynced ? `Last synced ${format(lastSynced, "HH:mm:ss")}` : "Not synced yet"}</span>
                             <button
@@ -859,7 +864,7 @@ function ComingUp({
                     <span className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{sub}</span>
                 </span>
                 <span className={`hidden sm:inline shrink-0 px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap ${row.now ? "bg-foreground text-background" : "bg-[#F2F2F2] text-[#484848]"}`}>
-                    {whenText(row.start, today)}
+                    {row.now && row.kind === "stay" ? "Currently hosting" : whenText(row.start, today)}
                 </span>
                 {s?.kind === "website" ? (
                     <button type="button" onClick={() => onOpen(s.id)} className={`${PILL_OUTLINE} shrink-0 sm:min-w-[116px]`}>
