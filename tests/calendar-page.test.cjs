@@ -192,6 +192,27 @@ test("layout: Coming up sits below both columns; the house switch is as wide as 
     assert.ok(page.includes('itemClassName="flex-1 px-4 sm:px-[18px] whitespace-nowrap"'))
 })
 
+test("phones: a tapped stay opens in a bottom sheet with the same panel; the side column keeps it on wider screens", () => {
+    const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
+    assert.ok(page.includes('<div className="hidden md:block">{stayPanel(false)}</div>'))
+    assert.ok(page.includes('<AdminSheet open={narrow && sheetOpen && !!selected && !resolving} onClose={() => setSheetOpen(false)} label="Selected stay">'))
+    assert.ok(page.includes("{stayPanel(true)}"))
+    assert.equal(page.split("<StayPanel").length - 1, 1, "one StayPanel, shared by both places")
+    // A stay with a card to decide on opens that card, not the sheet
+    assert.ok(/else if \(attention\.has\(stay\.id\)\) setResolving\(\{ kind: "closed", stayId: stay\.id \}\)\s*\/\/[^\n]*\n\s*else setSheetOpen\(true\)/.test(page))
+    // Opening the booking or resolving closes the sheet first
+    assert.equal(page.match(/setSheetOpen\(false\)\n\s*(if \(selected\) openBooking|pickStay\(selected\))/g).length, 2)
+})
+
+test("the stay panel: 'Edit booking' and no 'empty nights after' line", () => {
+    const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
+    assert.ok(page.includes("Edit booking"))
+    assert.ok(!page.includes("Change dates"))
+    assert.ok(!page.includes("empty night"))
+    assert.ok(!page.includes("Same-day changeover"))
+    assert.ok(!page.includes("shares dates only"))
+})
+
 // --- Modal focus ---
 
 test("Tab wraps from the last control to the first, Shift+Tab the other way", () => {

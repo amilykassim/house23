@@ -26,7 +26,6 @@ import {
     monthWeeks,
     needsLook,
     nightsTaken,
-    previousStay,
     splitPicked,
     whenText,
     type AirbnbEvent,
@@ -36,6 +35,7 @@ import {
 import { exportUrl, postBlockedDates, readAirbnb, readBlockedDates, readFeedReads, unblockWithUndo, type FeedRead } from "@/lib/calendar-actions"
 import { SegmentedControl } from "@/components/segmented-control"
 import { Collapse, Skeleton, rise, undoable } from "@/components/admin-motion"
+import { AdminSheet, useNarrow } from "@/components/admin-sheet"
 import { AdminModal } from "@/components/admin-modal"
 import { BookingDetails, useBookingActions, type Booking } from "@/components/booking-details"
 import { CalendarMonth, LOOK, colorOf, stayLabel, type CellInfo } from "@/components/calendar-month"
@@ -71,6 +71,9 @@ export default function AdminCalendarPage() {
     const todayKey = format(new Date(), "yyyy-MM-dd")
     // One house at a time: easier to read than both on one calendar
     const [view, setView] = useState<string>(HOUSES[0])
+    // Phones: the picked stay shows in a bottom sheet instead of the side column
+    const narrow = useNarrow()
+    const [sheetOpen, setSheetOpen] = useState(false)
     const [month, setMonth] = useState(todayKey.slice(0, 7))
     const [monthDir, setMonthDir] = useState<"next" | "prev">("next")
     const [mode, setMode] = useState<Mode>("stays")
@@ -211,6 +214,7 @@ export default function AdminCalendarPage() {
     // --- Switching ---
 
     const pickView = (next: string) => {
+        setSheetOpen(false)
         setView(next)
         setPicked(new Set())
         setMessage(null)
@@ -238,6 +242,8 @@ export default function AdminCalendarPage() {
         const m = mergeOf(stay)
         if (m) setResolving({ kind: "merge", bookingId: m.booking.id, eventId: m.event.id })
         else if (attention.has(stay.id)) setResolving({ kind: "closed", stayId: stay.id })
+        // On a phone the stay opens in a sheet from the bottom (no card to decide on first)
+        else setSheetOpen(true)
     }
 
     // --- Block dates ---
@@ -383,6 +389,32 @@ export default function AdminCalendarPage() {
 
     const rows = comingUp({ stays, blocked: blockedOf, houses: shown, today: todayKey })
     const shownEvents = shown.flatMap((h) => (data[h]?.airbnb?.events ?? []).map((e) => ({ house: h, ...e })))
+
+    // The selected stay: in the side column, or on a phone in the sheet (bare: the sheet is its card)
+    const stayPanel = (bare: boolean) => (
+        <StayPanel
+            stay={selected}
+            booking={bookingOf(selected)}
+            both={both}
+            today={todayKey}
+            clash={selected ? clashes.find((c) => c.first.id === selected.id || c.second.id === selected.id) ?? null : null}
+            onOpen={(change) => {
+                setSheetOpen(false)
+                if (selected) openBooking(selected.id, change)
+            }}
+            onResolve={
+                selected
+                    ? () => {
+                          setSheetOpen(false)
+                          pickStay(selected)
+                      }
+                    : () => {}
+            }
+            canResolve={!!selected && (!!mergeOf(selected) || attention.has(selected.id))}
+            onUnlink={unlink}
+            bare={bare}
+        />
+    )
 
     return (
         // zoom scales the whole page down a notch on every screen size
@@ -560,18 +592,8 @@ export default function AdminCalendarPage() {
                 </div>
 
                 <div {...rise(2)} className="m-rise flex-[1_1_340px] min-w-0 flex flex-col gap-6">
-                    <StayPanel
-                        stay={selected}
-                        booking={bookingOf(selected)}
-                        stays={allStays}
-                        both={both}
-                        today={todayKey}
-                        clash={selected ? clashes.find((c) => c.first.id === selected.id || c.second.id === selected.id) ?? null : null}
-                        onOpen={(change) => selected && openBooking(selected.id, change)}
-                        onResolve={selected ? () => pickStay(selected) : () => {}}
-                        canResolve={!!selected && (!!mergeOf(selected) || attention.has(selected.id))}
-                        onUnlink={unlink}
-                    />
+                    {/* On a phone the stay opens in the sheet below instead */}
+                    <div className="hidden md:block">{stayPanel(false)}</div>
 
                     <section aria-labelledby="airbnb-sync" className={`${CARD} p-5 sm:p-[22px] flex flex-col gap-4`}>
                         <div className="flex items-center gap-3">
@@ -633,6 +655,10 @@ export default function AdminCalendarPage() {
                     </section>
                 </div>
             </div>
+
+            <AdminSheet open={narrow && sheetOpen && !!selected && !resolving} onClose={() => setSheetOpen(false)} label="Selected stay">
+                {stayPanel(true)}
+            </AdminSheet>
 
             {/* Below both columns, full width: the month and the side column end level */}
             {!loading && <ComingUp rows={rows} both={both} view={view} today={todayKey} leaving={leaving} onShow={showStay} onOpen={(id) => openBooking(id)} onUnblock={unblockRow} />}
@@ -944,7 +970,6 @@ function ComingUp({
 function StayPanel({
     stay,
     booking,
-    stays,
     both,
     today,
     clash,
@@ -952,10 +977,10 @@ function StayPanel({
     onResolve,
     canResolve,
     onUnlink,
+    bare = false,
 }: {
     stay: CalendarStay | null
     booking: Booking | null
-    stays: CalendarStay[]
     both: boolean
     today: string
     clash: ReturnType<typeof doubleBookings>[number] | null
@@ -964,6 +989,8 @@ function StayPanel({
     onResolve: () => void
     canResolve: boolean
     onUnlink: (house: string, bookingId: string) => void
+    /** Without its own card, inside the phone sheet */
+    bare?: boolean
 }) {
     if (!stay) {
         return (
@@ -995,19 +1022,11 @@ function StayPanel({
               : stay.status === "pending"
                 ? { text: "Pending · doesn't block nights", bg: "#FEF3C7", fg: "#92400E" }
                 : { text: "Confirmed", bg: "#DBEAFE", fg: "#1E40AF" }
-    const prev = previousStay(stay, stays)
-    let gap = "No earlier stay in this house"
-    if (prev) {
-        const g = daysBetween(prev.checkOut, stay.checkIn)
-        const who = prev.kind === "website" ? prev.guestName ?? "a guest" : "the Airbnb stay"
-        gap = g === 0 ? `Same-day changeover after ${who}` : `${plural(g, "empty night")} after ${who}`
-    }
-    if (stay.kind !== "website") gap += ". Airbnb’s calendar link shares dates only, not the guest’s name or payout."
     const other = clash ? (clash.first.id === stay.id ? clash.second : clash.first) : null
     const canChange = !!booking && booking.status !== "cancelled" && stay.checkOut > today
 
     return (
-        <section aria-label="Selected stay" className={`${CARD} p-5 sm:p-[22px] flex flex-col gap-3.5`}>
+        <section aria-label="Selected stay" className={bare ? "pt-1 flex flex-col gap-3.5" : `${CARD} p-5 sm:p-[22px] flex flex-col gap-3.5`}>
             <div className="text-[15px] font-semibold text-center text-foreground">{headline}</div>
             <div className="flex flex-col items-center gap-2 text-center">
                 <span className="w-[76px] h-[76px] rounded-full text-white text-3xl font-bold flex items-center justify-center" style={{ background: color }}>
@@ -1078,7 +1097,6 @@ function StayPanel({
                     </div>
                 )}
             </div>
-            <div className="text-sm leading-snug text-center text-muted-foreground">{gap}</div>
             {stay.kind === "closed" && (
                 <a
                     href={addBookingHref(stay.house, stay.checkIn, stay.checkOut)}
@@ -1094,7 +1112,7 @@ function StayPanel({
                     </button>
                     {canChange && (
                         <button type="button" onClick={() => onOpen(true)} className="flex-1 min-h-12 rounded-full border border-[#B0B0B0] bg-card text-[15px] font-semibold text-foreground hover:bg-[#F7F7F7]">
-                            Change dates
+                            Edit booking
                         </button>
                     )}
                 </div>

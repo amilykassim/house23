@@ -12,6 +12,7 @@ import {
     getBookingForUpdate,
     insertBooking,
     listBookings,
+    setBookingGuest,
     setBookingStatus,
     setBookingStay,
     unblockDates,
@@ -265,8 +266,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ booking: newBooking }, { status: 201 })
 }
 
+const MAX_GUESTS = 20
+
 // Move a booking to other dates (admin only). Sent as PATCH with checkIn and
-// checkOut and no status; `totalRwf`, when given, sets a new amount paid.
+// checkOut and no status; `totalRwf`, when given, sets a new amount paid,
+// and `guests` a new head count.
 // A confirmed booking's calendar blocks move with it. No email is sent.
 async function changeBookingDates(request: NextRequest, body: Record<string, unknown>) {
     if (!(await isAdminRequest(request))) {
@@ -280,6 +284,11 @@ async function changeBookingDates(request: NextRequest, body: Record<string, unk
     const newRwf = body.totalRwf === undefined ? undefined : Number(body.totalRwf)
     if (newRwf !== undefined && !(Number.isFinite(newRwf) && newRwf > 0)) {
         return NextResponse.json({ error: "The amount paid must be more than 0" }, { status: 400 })
+    }
+    // Guests, when given, is a new head count (the same limit as Add booking)
+    const newGuests = body.guests === undefined ? undefined : Number(body.guests)
+    if (newGuests !== undefined && !(Number.isInteger(newGuests) && newGuests >= 1 && newGuests <= MAX_GUESTS)) {
+        return NextResponse.json({ error: `Guests must be a whole number from 1 to ${MAX_GUESTS}` }, { status: 400 })
     }
     const checkIn = body.checkIn as string
     const checkOut = body.checkOut as string
@@ -318,6 +327,11 @@ async function changeBookingDates(request: NextRequest, body: Record<string, unk
         )
         if (plan.unblock.length > 0) await unblockDates(booking.house, plan.unblock, tx)
         if (plan.block.length > 0) await blockDates(booking.house, plan.block, tx)
+        // The guest count only changes when a different one is given
+        if (updated && newGuests !== undefined && newGuests !== booking.guests) {
+            const withGuests = await setBookingGuest(id, { guestName: booking.guestName, guests: newGuests }, tx)
+            return { status: 200, json: { booking: withGuests } }
+        }
         return { status: 200, json: { booking: updated } }
     })
 

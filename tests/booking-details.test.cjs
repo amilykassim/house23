@@ -192,6 +192,24 @@ test("save dates: PATCH, the booking takes the server's version, onChanged runs;
     assert.deepEqual(probe.calls.changed, [])
 })
 
+test("save: guests go only when the field has a value; empty leaves the count as it is", async () => {
+    const sent = fakeFetch(() => ({ json: { booking: base } }))
+    const probe = hookWith()
+    await probe.actions.handleDatesSave(base)
+    assert.ok(!("guests" in sent[0].body), "an empty field sends no guests")
+    const src = require("fs").readFileSync(require("path").join(__dirname, "../components/booking-details.tsx"), "utf8")
+    assert.ok(src.includes('guests: datesDraft.guests === "" ? undefined : Number(datesDraft.guests)'))
+    assert.ok(src.includes("guests: String(booking.guests)"), "the form opens with the booking's count")
+})
+
+test("the form has a Guests field, 1 to 20, and says the total and guests stay unless changed", () => {
+    const html = renderToStaticMarkup(React.createElement(BookingDetails, { booking: base, actions: state({ editingDates: base.id, datesDraft: { checkIn: "2099-03-10", checkOut: "2099-03-14", amount: "314000", guests: "3" } }) }))
+    assert.ok(/<span[^>]*>Guests<\/span><input type="number" required="" min="1" max="20" step="1" inputMode="numeric"[^>]*value="3"/.test(html))
+    assert.ok(html.includes("Change dates, total or guests"))
+    assert.ok(html.includes("The total and guests stay as they are unless you change them. No email is sent to the guest."))
+    assert.ok(html.includes("Save changes"))
+})
+
 test("opening the dates form reads the house's blocked nights", async () => {
     const sent = fakeFetch(() => ({ json: { dates: [] } }))
     const { actions } = hookWith()

@@ -73,10 +73,11 @@ export function useBookingActions(
     const [selectedReason, setSelectedReason] = useState<RejectionReason>("dates_unavailable")
     // The booking whose dates are being changed, and the form's values
     const [editingDates, setEditingDates] = useState<string | null>(null)
-    const [datesDraft, setDatesDraft] = useState<{ checkIn: string | null; checkOut: string | null; amount: string }>({
+    const [datesDraft, setDatesDraft] = useState<{ checkIn: string | null; checkOut: string | null; amount: string; guests: string }>({
         checkIn: null,
         checkOut: null,
         amount: "",
+        guests: "",
     })
     // Nights the booking being moved cannot take, crossed out in the calendar
     const [takenForMove, setTakenForMove] = useState<{ id: string; nights: Set<string> } | null>(null)
@@ -164,7 +165,7 @@ export function useBookingActions(
             setEditingDates(null)
             return
         }
-        setDatesDraft({ checkIn: booking.checkIn, checkOut: booking.checkOut, amount: String(booking.totalRwf) })
+        setDatesDraft({ checkIn: booking.checkIn, checkOut: booking.checkOut, amount: String(booking.totalRwf), guests: String(booking.guests) })
         setEditingDates(booking.id)
         // The same nights the server refuses; it checks again on save
         setTakenForMove(null)
@@ -193,12 +194,14 @@ export function useBookingActions(
                     checkIn: datesDraft.checkIn,
                     checkOut: datesDraft.checkOut,
                     totalRwf: Number(datesDraft.amount),
+                    // Left out when empty, so the count stays as it is
+                    guests: datesDraft.guests === "" ? undefined : Number(datesDraft.guests),
                 }),
             })
             const data = await res.json().catch(() => ({}))
             if (!res.ok || !data.booking) {
                 const taken: string[] = Array.isArray(data.unavailableDates) ? data.unavailableDates : []
-                toast.error(data.error || "Failed to change the dates", {
+                toast.error(data.error || "Failed to save the changes", {
                     description: taken.length > 0 ? `Taken: ${taken.map((d) => format(parseISO(d), "MMM d")).join(", ")}` : undefined,
                 })
                 return
@@ -207,11 +210,11 @@ export function useBookingActions(
             options.onChanged?.(booking.id)
             setBookings((prev) => prev.map((b) => (b.id === booking.id ? { ...b, ...data.booking } : b)))
             setEditingDates(null)
-            toast.success("Dates changed", {
-                description: `${format(parseISO(data.booking.checkIn), "MMM d")} → ${format(parseISO(data.booking.checkOut), "MMM d")} · ${plural(data.booking.nights, "night")}`,
+            toast.success("Booking updated", {
+                description: `${format(parseISO(data.booking.checkIn), "MMM d")} → ${format(parseISO(data.booking.checkOut), "MMM d")} · ${plural(data.booking.nights, "night")} · ${plural(data.booking.guests, "guest")} · ${formatRwf(data.booking.totalRwf)}`,
             })
         } catch {
-            toast.error("Failed to change the dates")
+            toast.error("Failed to save the changes")
         } finally {
             setSavingDates(false)
         }
@@ -351,7 +354,7 @@ export function BookingDetails({ booking, actions }: { booking: Booking; actions
                             aria-expanded={editingDates === booking.id}
                             className="self-start min-h-11 -mb-2 text-sm font-semibold text-foreground underline underline-offset-4"
                         >
-                            Change dates
+                            Change dates, total or guests
                         </button>
                     )}
                 </div>
@@ -414,12 +417,26 @@ export function BookingDetails({ booking, actions }: { booking: Booking; actions
                                 className={`${FIELD_INPUT} tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
                             />
                         </label>
+                        <label className={FIELD}>
+                            <span className={PANEL_TITLE}>Guests</span>
+                            <input
+                                type="number"
+                                required
+                                min="1"
+                                max="20"
+                                step="1"
+                                inputMode="numeric"
+                                value={datesDraft.guests}
+                                onChange={(e) => setDatesDraft({ ...datesDraft, guests: e.target.value })}
+                                className={`${FIELD_INPUT} tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+                            />
+                        </label>
                     </div>
                     <p className="text-[13px] text-muted-foreground">
                         {booking.status === "confirmed"
                             ? "The calendar moves with the booking: the old nights open up and the new ones are blocked. "
                             : ""}
-                        The total stays as it is unless you change it. No email is sent to the guest.
+                        The total and guests stay as they are unless you change them. No email is sent to the guest.
                     </p>
                     <div className="flex flex-wrap items-center gap-2">
                         <button
@@ -427,7 +444,7 @@ export function BookingDetails({ booking, actions }: { booking: Booking; actions
                             disabled={savingDates || !datesDraft.checkIn || !datesDraft.checkOut}
                             className={BUTTON_DARK}
                         >
-                            {savingDates ? "Saving..." : "Save dates"}
+                            {savingDates ? "Saving..." : "Save changes"}
                         </button>
                         <button type="button" onClick={() => setEditingDates(null)} className={BUTTON_OUTLINE}>
                             Cancel

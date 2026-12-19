@@ -220,3 +220,97 @@ dbTest("control: deleting a moved confirmed booking frees its new nights", async
     assert.deepEqual(await blocked(), ["2027-01-20", "2027-01-21", "2027-01-30"])
     assert.deepEqual(await guide(), [])
 })
+
+// ---- Guests: a new head count, sent with the dates (Edit booking)
+
+const guestsOf = async (id) => (await sql(`SELECT guests, guest_name AS "guestName" FROM bookings WHERE id = $1`, [id]))[0]
+
+dbTest("guests: a new count is saved with the same dates and total; name, blocks and amounts untouched", async () => {
+    await seed()
+    const before = await row("BK-2")
+    const blocksBefore = await blocked()
+    const { status, json } = await call("PATCH", { id: "BK-2", checkIn: "2027-01-20", checkOut: "2027-01-22", totalRwf: 150042, guests: 3 })
+    assert.equal(status, 200)
+    assert.equal(json.booking.guests, 3)
+    assert.deepEqual(await guestsOf("BK-2"), { guests: 3, guestName: "Guest Two" })
+    assert.deepEqual(await row("BK-2"), before)
+    assert.deepEqual(await blocked(), blocksBefore)
+})
+
+dbTest("guests: changed together with dates and the amount paid, in one save", async () => {
+    await seed()
+    const { status, json } = await call("PATCH", { id: "BK-1", checkIn: "2027-01-14", checkOut: "2027-01-16", totalRwf: 180000, guests: 2 })
+    assert.equal(status, 200)
+    assert.equal(json.booking.guests, 2)
+    assert.equal(json.booking.totalRwf, 180000)
+    const r = await row("BK-1")
+    assert.equal(r.checkIn, "2027-01-14")
+    assert.equal(r.totalRwf, 180000)
+    assert.equal((await guestsOf("BK-1")).guests, 2)
+})
+
+dbTest("guests: left out keeps the count (control: the Bookings page's old request)", async () => {
+    await seed()
+    await sql(`UPDATE bookings SET guests = 4 WHERE id = 'BK-2'`)
+    const { status, json } = await call("PATCH", { id: "BK-2", checkIn: "2027-01-23", checkOut: "2027-01-25" })
+    assert.equal(status, 200)
+    assert.equal(json.booking.guests, 4)
+    assert.equal((await guestsOf("BK-2")).guests, 4)
+})
+
+dbTest("guests: 0, 21, 2.5 or text are refused with 400 and nothing is written", async () => {
+    await seed()
+    const before = { rows: await bookingRows(), blocked: await blocked(), guests: await guestsOf("BK-2") }
+    for (const guests of [0, 21, 2.5, "two", -1]) {
+        const res = await call("PATCH", { id: "BK-2", checkIn: "2027-01-23", checkOut: "2027-01-25", guests })
+        assert.equal(res.status, 400, `guests=${guests}`)
+        assert.equal(res.json.error, "Guests must be a whole number from 1 to 20")
+    }
+    assert.deepEqual(await bookingRows(), before.rows)
+    assert.deepEqual(await blocked(), before.blocked)
+    assert.deepEqual(await guestsOf("BK-2"), before.guests)
+})
+
+dbTest("guests: a date conflict refuses the whole save, guests included", async () => {
+    await seed()
+    const res = await call("PATCH", { id: "BK-2", checkIn: "2027-01-29", checkOut: "2027-01-31", guests: 5 })
+    assert.equal(res.status, 409)
+    assert.equal((await guestsOf("BK-2")).guests, 1)
+})
+
+dbTest("guests: without the admin cookie 401, nothing written", async () => {
+    await seed()
+    const res = await call("PATCH", { id: "BK-2", checkIn: "2027-01-20", checkOut: "2027-01-22", guests: 6 }, { auth: false })
+    assert.equal(res.status, 401)
+    assert.equal((await guestsOf("BK-2")).guests, 1)
+})
+
+dbTest("guests: sending the same change twice gives the same row (idempotent)", async () => {
+    await seed()
+    const body = { id: "BK-2", checkIn: "2027-01-20", checkOut: "2027-01-22", totalRwf: 160000, guests: 2 }
+    const first = await call("PATCH", body)
+    const once = { rows: await bookingRows(), guests: await guestsOf("BK-2") }
+    const second = await call("PATCH", body)
+    assert.equal(first.status, 200)
+    assert.equal(second.status, 200)
+    assert.deepEqual(await bookingRows(), once.rows)
+    assert.deepEqual(await guestsOf("BK-2"), once.guests)
+})
+
+dbTest("guests: a failure while saving them rolls the dates back too; the retry then works", async () => {
+    await seed()
+    const before = { rows: await bookingRows(), blocked: await blocked() }
+    await sql(`CREATE OR REPLACE FUNCTION fail_guests() RETURNS trigger AS $$ BEGIN IF NEW.guests <> OLD.guests THEN RAISE EXCEPTION 'boom'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql`)
+    await sql(`CREATE TRIGGER fail_guests BEFORE UPDATE ON bookings FOR EACH ROW EXECUTE FUNCTION fail_guests()`)
+    try {
+        await assert.rejects(call("PATCH", { id: "BK-1", checkIn: "2027-01-14", checkOut: "2027-01-16", guests: 3 }), /boom/)
+    } finally {
+        await sql(`DROP TRIGGER fail_guests ON bookings`)
+        await sql(`DROP FUNCTION fail_guests()`)
+    }
+    assert.deepEqual(await bookingRows(), before.rows)
+    assert.deepEqual(await blocked(), before.blocked)
+    const retry = await call("PATCH", { id: "BK-1", checkIn: "2027-01-14", checkOut: "2027-01-16", guests: 3 })
+    assert.equal(retry.status, 200)
+    assert.equal((await guestsOf("BK-1")).guests, 3)
+})

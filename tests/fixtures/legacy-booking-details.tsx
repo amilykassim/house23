@@ -61,7 +61,7 @@ export function LegacyBookingDetails({ booking, s }: { booking: any; s: any }) {
                                                         aria-expanded={editingDates === booking.id}
                                                         className="self-start min-h-11 -mb-2 text-sm font-semibold text-foreground underline underline-offset-4"
                                                     >
-                                                        Change dates
+                                                        Change dates, total or guests
                                                     </button>
                                                 )}
                                             </div>
@@ -124,12 +124,26 @@ export function LegacyBookingDetails({ booking, s }: { booking: any; s: any }) {
                                                             className={`${FIELD_INPUT} tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
                                                         />
                                                     </label>
+                                                    <label className={FIELD}>
+                                                        <span className={PANEL_TITLE}>Guests</span>
+                                                        <input
+                                                            type="number"
+                                                            required
+                                                            min="1"
+                                                            max="20"
+                                                            step="1"
+                                                            inputMode="numeric"
+                                                            value={datesDraft.guests}
+                                                            onChange={(e) => setDatesDraft({ ...datesDraft, guests: e.target.value })}
+                                                            className={`${FIELD_INPUT} tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+                                                        />
+                                                    </label>
                                                 </div>
                                                 <p className="text-[13px] text-muted-foreground">
                                                     {booking.status === "confirmed"
                                                         ? "The calendar moves with the booking: the old nights open up and the new ones are blocked. "
                                                         : ""}
-                                                    The total stays as it is unless you change it. No email is sent to the guest.
+                                                    The total and guests stay as they are unless you change them. No email is sent to the guest.
                                                 </p>
                                                 <div className="flex flex-wrap items-center gap-2">
                                                     <button
@@ -137,7 +151,7 @@ export function LegacyBookingDetails({ booking, s }: { booking: any; s: any }) {
                                                         disabled={savingDates || !datesDraft.checkIn || !datesDraft.checkOut}
                                                         className={BUTTON_DARK}
                                                     >
-                                                        {savingDates ? "Saving..." : "Save dates"}
+                                                        {savingDates ? "Saving..." : "Save changes"}
                                                     </button>
                                                     <button type="button" onClick={() => setEditingDates(null)} className={BUTTON_OUTLINE}>
                                                         Cancel
