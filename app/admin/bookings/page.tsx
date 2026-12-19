@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useMemo } from "react"
+import { Fragment, useState, useEffect, useMemo } from "react"
 import Link from "next/link"
 import { format, parseISO, isAfter } from "date-fns"
 import { ChevronDown, ChevronLeft, ChevronRight, Phone, Mail, AlertCircle, Plus } from "lucide-react"
@@ -12,6 +12,7 @@ import { forgetBookings, loadBookings } from "@/lib/admin-data"
 import { SegmentedControl } from "@/components/segmented-control"
 import { BUTTON_DARK, BUTTON_OUTLINE, ConfirmPanel, Fold, RejectPanel, StatusPill } from "@/components/admin-booking-review"
 import { Skeleton, rise } from "@/components/admin-motion"
+import { compareByStay, firstCurrentIndex, stayLinks, type StayLink } from "@/lib/booking-sequence"
 
 interface Booking {
     id: string
@@ -53,6 +54,20 @@ const PAGE_ARROW =
     "w-11 h-11 rounded-full border border-[#B0B0B0] bg-card flex items-center justify-center text-foreground hover:bg-[#F7F7F7] disabled:text-[#B0B0B0] disabled:border-[#DDDDDD] disabled:hover:bg-card disabled:cursor-not-allowed"
 
 const allStatuses = ["all", "pending", "confirmed", "cancelled"] as const
+type Order = "newest" | "calendar"
+const orderOptions: { id: Order; label: string }[] = [
+    { id: "newest", label: "Newest first" },
+    { id: "calendar", label: "By calendar" },
+]
+
+/** The line above a stay in calendar order: how it follows the previous stay in its house. */
+function linkText(link: StayLink): { text: string; warn: boolean } {
+    const after = `after ${link.previousGuest}`
+    if (link.gapNights === 0) return { text: `Same-day changeover ${after}`, warn: false }
+    if (link.gapNights > 0) return { text: `${link.gapNights} empty ${link.gapNights === 1 ? "night" : "nights"} ${after}`, warn: false }
+    const n = -link.gapNights
+    return { text: `Overlaps ${link.previousGuest} by ${n} ${n === 1 ? "night" : "nights"}`, warn: true }
+}
 const ITEMS_PER_PAGE = 10
 
 export default function AdminBookingsPage() {
@@ -61,6 +76,7 @@ export default function AdminBookingsPage() {
     const [search, setSearch] = useState("")
     const [statusFilter, setStatusFilter] = useState<string>("all")
     const [houseFilter, setHouseFilter] = useState<string>("all")
+    const [order, setOrder] = useState<Order>("newest")
     const [currentPage, setCurrentPage] = useState(1)
     const [expandedBooking, setExpandedBooking] = useState<string | null>(null)
     const [updatingStatus, setUpdatingStatus] = useState<string | null>(null)
@@ -265,13 +281,22 @@ export default function AdminBookingsPage() {
                 }
                 return true
             })
-            .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-    }, [bookings, statusFilter, houseFilter, search])
+            .sort(order === "calendar" ? compareByStay : (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    }, [bookings, statusFilter, houseFilter, search, order])
 
-    // Reset to page 1 when filters change
+    // Over every booking, so a hidden previous stay is still named
+    const links = useMemo(() => stayLinks(bookings), [bookings])
+
+    // Reset to page 1 when filters change; in calendar order, open on the page with today's stays
     useEffect(() => {
-        setCurrentPage(1)
-    }, [statusFilter, houseFilter, search])
+        if (order !== "calendar") {
+            setCurrentPage(1)
+            return
+        }
+        const i = firstCurrentIndex(filtered, format(new Date(), "yyyy-MM-dd"))
+        setCurrentPage(Math.floor(Math.min(i, Math.max(filtered.length - 1, 0)) / ITEMS_PER_PAGE) + 1)
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the filters change, not when a booking is edited
+    }, [statusFilter, houseFilter, search, order])
 
     const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE)
     const paginatedBookings = useMemo(() => {
@@ -344,6 +369,15 @@ export default function AdminBookingsPage() {
                             />
                         </div>
                     )}
+                    <div className="max-w-full overflow-x-auto rounded-full">
+                        <SegmentedControl
+                            className="w-max"
+                            itemClassName="px-3.5 sm:px-[18px] whitespace-nowrap"
+                            options={orderOptions}
+                            value={order}
+                            onChange={setOrder}
+                        />
+                    </div>
                 </div>
                 <p className="text-sm text-muted-foreground">
                     <strong className="text-foreground">{filtered.length}</strong> {filtered.length === 1 ? "booking" : "bookings"} ·{" "}
@@ -364,15 +398,33 @@ export default function AdminBookingsPage() {
                 </div>
             ) : (
                 // Keyed by filter and page (not search, which would replay on every key), so the rows rise in again
-                <div key={`${statusFilter}:${houseFilter}:${currentPage}`} className="flex flex-col gap-3">
+                <div key={`${statusFilter}:${houseFilter}:${order}:${currentPage}`} className="flex flex-col gap-3">
                     {paginatedBookings.map((booking, index) => {
                         const isExpanded = expandedBooking === booking.id
                         const checkOutPassed = isAfter(new Date(), parseISO(booking.checkOut))
                         const busy = updatingStatus === booking.id
+                        // Calendar order: a month heading where the month changes, and how the stay follows the last one
+                        const calendar = order === "calendar"
+                        const month = format(parseISO(booking.checkIn), "MMMM yyyy")
+                        const prevOnPage = paginatedBookings[index - 1]
+                        const showMonth = calendar && (!prevOnPage || format(parseISO(prevOnPage.checkIn), "MMMM yyyy") !== month)
+                        const link = calendar ? links.get(booking.id) : undefined
+                        const linkLine = link ? linkText(link) : null
 
                         return (
+                            <Fragment key={booking.id}>
+                            {showMonth && (
+                                <h2 className={`text-[15px] font-semibold text-foreground ${index > 0 ? "pt-3" : ""}`}>{month}</h2>
+                            )}
+                            {linkLine && (
+                                <p
+                                    className={`-mb-1.5 pl-4 sm:pl-5 text-[13px] ${linkLine.warn ? "font-semibold text-primary" : "text-muted-foreground"}`}
+                                >
+                                    {houses.length > 1 && houseFilter === "all" ? `${booking.houseName} · ` : ""}
+                                    {linkLine.text}
+                                </p>
+                            )}
                             <div
-                                key={booking.id}
                                 {...rise(index, 40)}
                                 className={`m-rise m-card rounded-2xl border bg-card overflow-hidden ${isExpanded ? "border-foreground ring-1 ring-foreground" : "border-border"}`}
                             >
@@ -717,6 +769,7 @@ export default function AdminBookingsPage() {
                                     </div>
                                 </Fold>
                             </div>
+                            </Fragment>
                         )
                     })}
                 </div>
