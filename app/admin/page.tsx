@@ -10,7 +10,7 @@ import { compactRwf, formatRwf, formatUsd, usdLineToRwf } from "@/lib/currency"
 import { usePrices } from "@/lib/use-prices"
 import { type RejectionReason } from "@/lib/rejection-reasons"
 import { forgetBookings, loadBookings, loadExpenses, loadPersonal } from "@/lib/admin-data"
-import { monthlyProfit } from "@/lib/monthly-profit"
+import { allTimeProfit, monthlyProfit } from "@/lib/monthly-profit"
 import type { PersonalExpense, StipendMonth } from "@/lib/personal"
 import { readSavedAfterPersonal, resolveAfterPersonal } from "@/lib/personal-view"
 import { houseColor } from "@/components/earnings-insights"
@@ -188,6 +188,7 @@ export default function AdminDashboardPage() {
         const monthlyResult = expenses
             ? monthlyProfit({ bookings, expenses, personal, afterPersonal, today, houseSlugs: houses.map((h) => h.slug) })
             : null
+        const lifetime = expenses ? allTimeProfit(bookings, expenses) : null
 
         // Occupancy rate (days booked out of days in current month)
         const daysInMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate()
@@ -226,6 +227,7 @@ export default function AdminDashboardPage() {
             revenueByHouse,
             bookingsByHouse,
             monthlyResult,
+            lifetime,
             occupancyRate,
         }
     }, [bookings, expenses, personal, afterPersonal, today])
@@ -240,6 +242,7 @@ export default function AdminDashboardPage() {
 
     // Motion: revenue counts up once when the page arrives; bars grow in
     const shownRevenueRwf = useCountUp(stats.totalRevenueRwf, !loading)
+    const shownProfitRwf = useCountUp(stats.lifetime?.profit ?? 0, !loading)
     const grown = useGrown(!loading)
 
     if (loading) {
@@ -268,25 +271,41 @@ export default function AdminDashboardPage() {
             <h1 {...rise(0)} className="m-rise text-[28px] sm:text-[34px] leading-tight font-bold tracking-[-0.02em] text-foreground">Dashboard</h1>
 
             {/* At a glance */}
-            <section aria-label="At a glance" className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-4 gap-3">
-                <div {...rise(1)} className={`${TILE} m-rise m-lift bg-foreground text-background`}>
+            <section aria-label="At a glance" className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-6 gap-3">
+                <div {...rise(1)} className={`${TILE} lg:col-span-3 m-rise m-lift bg-foreground text-background`}>
                     <span className="text-[13px] font-semibold text-background/75">Revenue, all time</span>
                     <span className="text-[26px] leading-tight font-bold tracking-[-0.02em] tabular-nums">{formatRwf(shownRevenueRwf)}</span>
                     <span className="text-[13px] text-background/75">≈ {formatUsd(stats.totalRevenue)}</span>
                 </div>
-                <div {...rise(2)} className={`${TILE} m-rise m-lift bg-[#F7F7F7]`}>
+                <div {...rise(1)} className={`${TILE} lg:col-span-3 m-rise m-lift bg-[#F7F7F7]`}>
+                    <span className="text-[13px] font-semibold text-muted-foreground">Profit, all time</span>
+                    {stats.lifetime ? (
+                        <>
+                            <span className={`text-[26px] leading-tight font-bold tracking-[-0.02em] tabular-nums ${Math.round(stats.lifetime.profit) < 0 ? "text-[#C62828]" : "text-foreground"}`}>
+                                {Math.round(stats.lifetime.profit) < 0 ? "−" : ""}
+                                {formatRwf(Math.abs(shownProfitRwf))}
+                            </span>
+                            <span className="text-[13px] text-muted-foreground">
+                                confirmed bookings minus {formatRwf(stats.lifetime.expenses)} in expenses
+                            </span>
+                        </>
+                    ) : (
+                        <span className="text-[13px] text-muted-foreground">expenses couldn&apos;t be loaded</span>
+                    )}
+                </div>
+                <div {...rise(2)} className={`${TILE} lg:col-span-2 m-rise m-lift bg-[#F7F7F7]`}>
                     <span className="text-[13px] font-semibold text-muted-foreground">Bookings</span>
                     <span className="text-[26px] leading-tight font-bold tracking-[-0.02em] text-foreground">{stats.totalBookings}</span>
                     <span className="text-[13px] text-muted-foreground">
                         {stats.pendingCount > 0 ? `${stats.pendingCount} waiting for review` : "none waiting for review"}
                     </span>
                 </div>
-                <div {...rise(3)} className={`${TILE} m-rise m-lift bg-[#F7F7F7]`}>
+                <div {...rise(3)} className={`${TILE} lg:col-span-2 m-rise m-lift bg-[#F7F7F7]`}>
                     <span className="text-[13px] font-semibold text-muted-foreground">Occupancy</span>
                     <span className="text-[26px] leading-tight font-bold tracking-[-0.02em] text-foreground">{stats.occupancyRate}%</span>
                     <span className="text-[13px] text-muted-foreground">this month</span>
                 </div>
-                <div {...rise(4)} className={`${TILE} m-rise m-lift bg-[#F7F7F7]`}>
+                <div {...rise(4)} className={`${TILE} min-[480px]:col-span-2 lg:col-span-2 m-rise m-lift bg-[#F7F7F7]`}>
                     <span className="text-[13px] font-semibold text-muted-foreground">Average stay</span>
                     <span className="text-[26px] leading-tight font-bold tracking-[-0.02em] text-foreground">{plural(stats.avgStay, "night")}</span>
                     <span className="text-[13px] text-muted-foreground">per booking</span>
@@ -370,10 +389,10 @@ export default function AdminDashboardPage() {
                 </section>
             )}
 
-            <div {...rise(6)} className="m-rise grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-                <div className="min-w-0 lg:col-span-2 flex flex-col gap-6">
+            {/* Two rows, each a wide card beside a narrow one, the pair the same height */}
+            <div {...rise(6)} className="m-rise grid grid-cols-1 lg:grid-cols-3 gap-6">
                     {/* Profit or loss, last 6 months */}
-                    <section aria-labelledby="profit" className={`${CARD} m-card`}>
+                    <section aria-labelledby="profit" className={`${CARD} m-card min-w-0 lg:col-span-2`}>
                         <div className="flex items-baseline justify-between gap-3">
                             <h2 id="profit" className={CARD_TITLE}>
                                 Profit and loss
@@ -429,8 +448,26 @@ export default function AdminDashboardPage() {
                         )}
                     </section>
 
+                    <section aria-labelledby="hosting" className={`${CARD} m-card min-w-0`}>
+                        <h2 id="hosting" className={CARD_TITLE}>
+                            Currently hosting
+                        </h2>
+                        {stats.currentlyHosting.length === 0 && <p className="text-[15px] text-muted-foreground">No guests tonight.</p>}
+                        {stats.currentlyHosting.map((b) => (
+                            <div key={b.id} className="px-4 py-3.5 rounded-xl bg-[#F7F7F7] flex flex-col gap-0.5">
+                                <div className="flex justify-between gap-3 text-[15px]">
+                                    <span className="min-w-0 font-semibold text-foreground [overflow-wrap:anywhere]">{b.guestName}</span>
+                                    <span className="shrink-0 text-muted-foreground">{b.houseName}</span>
+                                </div>
+                                <span className="text-[13px] text-muted-foreground">
+                                    Checks out {format(parseISO(b.checkOut), "MMM d")} · {plural(b.guests, "guest")}
+                                </span>
+                            </div>
+                        ))}
+                    </section>
+
                     {/* Revenue and bookings by house */}
-                    <section aria-labelledby="by-house" className={`${CARD} m-card`}>
+                    <section aria-labelledby="by-house" className={`${CARD} m-card min-w-0 lg:col-span-2`}>
                         <h2 id="by-house" className={CARD_TITLE}>
                             By house
                         </h2>
@@ -460,29 +497,8 @@ export default function AdminDashboardPage() {
                             )
                         })}
                     </section>
-                </div>
 
-                <div className="min-w-0 flex flex-col gap-6">
-                    {stats.currentlyHosting.length > 0 && (
-                        <section aria-labelledby="hosting" className={`${CARD} m-card`}>
-                            <h2 id="hosting" className={CARD_TITLE}>
-                                Currently hosting
-                            </h2>
-                            {stats.currentlyHosting.map((b) => (
-                                <div key={b.id} className="px-4 py-3.5 rounded-xl bg-[#F7F7F7] flex flex-col gap-0.5">
-                                    <div className="flex justify-between gap-3 text-[15px]">
-                                        <span className="min-w-0 font-semibold text-foreground [overflow-wrap:anywhere]">{b.guestName}</span>
-                                        <span className="shrink-0 text-muted-foreground">{b.houseName}</span>
-                                    </div>
-                                    <span className="text-[13px] text-muted-foreground">
-                                        Checks out {format(parseISO(b.checkOut), "MMM d")} · {plural(b.guests, "guest")}
-                                    </span>
-                                </div>
-                            ))}
-                        </section>
-                    )}
-
-                    <section aria-labelledby="booking-status" className={`${CARD} m-card`}>
+                    <section aria-labelledby="booking-status" className={`${CARD} m-card min-w-0`}>
                         <h2 id="booking-status" className={CARD_TITLE}>
                             Booking status
                         </h2>
@@ -509,7 +525,6 @@ export default function AdminDashboardPage() {
                             </div>
                         ))}
                     </section>
-                </div>
             </div>
 
             {/* The five newest bookings */}

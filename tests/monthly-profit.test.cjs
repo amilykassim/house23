@@ -3,7 +3,7 @@
 require("./helpers/ts-loader.cjs")
 const { test } = require("node:test")
 const assert = require("node:assert/strict")
-const { monthlyProfit } = require("../lib/monthly-profit.ts")
+const { monthlyProfit, allTimeProfit } = require("../lib/monthly-profit.ts")
 const { summarizeEarnings, periodFor } = require("../lib/earnings.ts")
 const { personalForPeriod } = require("../lib/personal.ts")
 const { format } = require("date-fns")
@@ -105,4 +105,22 @@ test("no data: six zero months", () => {
     const empty = monthlyProfit({ bookings: [], expenses: [], personal: NO_PERSONAL, afterPersonal: false, today: d("2026-12-19"), houseSlugs: HOUSES })
     assert.equal(empty.length, 6)
     assert.ok(empty.every((m) => m.profit === 0 && m.revenue === 0))
+})
+
+test("all-time profit: every confirmed booking minus every expense; pending, cancelled and zero-night stays left out", () => {
+    const bookings = [...BOOKINGS, booking("2026-12-05", "2026-12-05", 80_000)]
+    assert.deepEqual(allTimeProfit(bookings, EXPENSES), {
+        revenue: 500_000 + 200_000 + 400_000 + 300_000,
+        expenses: 100_000 + 50_000 + 999_000 + 700_000,
+        profit: 1_400_000 - 1_849_000,
+    })
+    assert.deepEqual(allTimeProfit([], []), { revenue: 0, expenses: 0, profit: 0 })
+})
+
+test("all-time profit equals the chart's months added up when everything falls inside them", () => {
+    const inWindow = BOOKINGS.filter((b) => b.checkIn >= "2026-07-01" && b.checkOut <= "2027-01-01")
+    const spent = EXPENSES.filter((e) => e.date <= "2026-12-31")
+    const months = monthlyProfit({ bookings: inWindow, expenses: spent, personal: NO_PERSONAL, afterPersonal: false, today: d("2026-12-19"), houseSlugs: HOUSES })
+    const sum = months.reduce((s, m) => s + m.profit, 0)
+    assert.ok(Math.abs(allTimeProfit(inWindow, spent).profit - sum) < 1e-6)
 })
