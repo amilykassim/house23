@@ -298,10 +298,6 @@ export default function AdminCalendarPage() {
 
     const rows = comingUp({ stays, blocked: blockedOf, houses: shown, today: todayKey })
     const shownEvents = shown.flatMap((h) => (data[h]?.airbnb?.events ?? []).map((e) => ({ house: h, ...e })))
-    const latestRead = shown
-        .map((h) => ({ h, at: data[h]?.reads?.[0]?.at }))
-        .filter((r): r is { h: string; at: string } => !!r.at)
-        .sort((a, b) => (a.at < b.at ? 1 : -1))[0]
 
     return (
         // zoom scales the whole page down a notch on every screen size
@@ -503,15 +499,6 @@ export default function AdminCalendarPage() {
                                 {syncing ? "Syncing..." : "Sync now"}
                             </button>
                         </div>
-                        <button type="button" onClick={() => setSettingsOpen(true)} className="flex items-center gap-2.5 px-3.5 py-3 rounded-2xl bg-[#F7F7F7] text-left hover:bg-[#F0F0F0]">
-                            <span className="flex-1 flex flex-col gap-0.5">
-                                <span className="text-sm font-semibold text-foreground">Export links and read history</span>
-                                <span className="text-xs text-muted-foreground">
-                                    {latestRead ? `${both ? `${houseName(latestRead.h)} last read` : "Last read"} ${format(new Date(latestRead.at), "EEE d MMM, HH:mm")}` : "Not read yet"}
-                                </span>
-                            </span>
-                            <ChevronRight aria-hidden="true" className="h-4 w-4" />
-                        </button>
                         {shownEvents.length > 0 && (
                             <div className="border-t border-[#EBEBEB] pt-2">
                                 <h4>
