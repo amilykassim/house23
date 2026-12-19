@@ -140,6 +140,26 @@ test("the export link is the house's /ical feed, and the page never fetches it (
     assert.ok(!/fetch\([^)]*ical/.test(page))
 })
 
+test("the Calendar shows one house at a time: House 23 first, no Both houses option", () => {
+    const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
+    assert.ok(page.includes("useState<string>(HOUSES[0])"))
+    assert.ok(page.includes("options={houses.map((h) => ({ id: h.slug, label: h.name }))}"))
+    assert.ok(!page.includes("Both houses"))
+})
+
+test("a double booking in the house not on screen still warns, and clicking it switches house", () => {
+    const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
+    assert.ok(page.includes("doubleBookings(allStays)"))
+    assert.ok(/const showStay = \(stay: CalendarStay\) => \{\s*if \(stay\.house !== view\) pickView\(stay\.house\)/.test(page))
+})
+
+test("a stay closed on Airbnb offers to record it as a booking, dates filled in", () => {
+    const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
+    assert.ok(page.includes("Record this booking"))
+    assert.ok(page.includes("addBookingHref(stay.house, stay.checkIn, stay.checkOut)"))
+    assert.ok(page.includes("recordHref={addBookingHref(closedOpen.house, closedOpen.checkIn, closedOpen.checkOut)}"))
+})
+
 // --- Modal focus ---
 
 test("Tab wraps from the last control to the first, Shift+Tab the other way", () => {
@@ -187,23 +207,23 @@ test("bar labels: guest and party, pending, Airbnb Reserved and Not available", 
     assert.deepEqual(list.map(stayLabel), ["Aline + 2", "Bruno · Pending", "Airbnb · Reserved", "Airbnb · Not available"])
 })
 
-test("Both houses: each bar starts with its house; House 23 is blue, House 22 orange, in one-house view too", () => {
+test("Both houses: each bar starts with its house; House 23 is black, House 22 mocha, in one-house view too", () => {
     const list = stays([booking("A", H23, "2026-12-03", "2026-12-05", "confirmed", "Aline"), booking("B", H22, "2026-12-03", "2026-12-05", "confirmed", "Bruno")])
     const bothHtml = renderMonth({ stays: list, both: true }).replace(/\s/g, "")
     assert.ok(bothHtml.includes("23·Aline"))
     assert.ok(bothHtml.includes("22·Bruno"))
-    assert.ok(bothHtml.includes("background:#1F6FCC"))
-    assert.ok(bothHtml.includes("background:#C2410C"))
-    assert.ok(!/#222222;color:#FFFFFF|#8A6A55/.test(bothHtml))
+    assert.ok(bothHtml.includes("background:#222222"))
+    assert.ok(bothHtml.includes("background:#8A6A55"))
+    assert.ok(!/#1F6FCC|#C2410C/.test(bothHtml))
     const oneHtml = renderMonth({ stays: list.filter((s) => s.house === H22) }).replace(/\s/g, "")
     assert.ok(oneHtml.includes(">Bruno<"))
-    assert.ok(oneHtml.includes("background:#C2410C"))
-    assert.ok(!/#8A6A55|background:#222222/.test(oneHtml))
+    assert.ok(oneHtml.includes("background:#8A6A55"))
+    assert.ok(!/#C2410C|background:#222222/.test(oneHtml))
 })
 
 test("a pending bar is white with a dashed outline", () => {
     const html = renderMonth({ stays: stays([booking("P", H23, "2026-12-09", "2026-12-11", "pending", "Bruno")]) })
-    assert.ok(/background:#FFFFFF;color:#1F6FCC;border:2px dashed #1F6FCC/.test(html))
+    assert.ok(/background:#FFFFFF;color:#222222;border:2px dashed #222222/.test(html))
 })
 
 test("a stay past the month's end says where it continues to", () => {
@@ -285,6 +305,6 @@ test("a booking merged with Airbnb shows the house mark and says so; a Not avail
     )
     assert.ok(html.includes("merged with an Airbnb reservation"))
     assert.ok(!html.includes("Airbnb · Reserved"))
-    assert.ok(html.includes("still open on the website"))
+    assert.ok(html.includes("closed on Airbnb but not recorded here"))
     assert.ok(html.includes("0 0 0 4px #E0A35A"))
 })

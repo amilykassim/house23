@@ -33,12 +33,15 @@ test("merge card, same dates: no date choice, and the total is what was paid", (
     assert.ok(t.includes("585,000 RWF"))
 })
 
-test("closed card: only the nights from today on, what each button does, and that closing goes back to Airbnb", () => {
-    const stay = { id: "airbnb:house-22:2026-12-17:2026-12-22", house: "house-22", kind: "closed", checkIn: "2026-12-17", checkOut: "2026-12-22", status: "closed", guestName: null, guests: null, eventKey: "2026-12-15:2026-12-22" }
-    const t = text(React.createElement(ClosedCard, { houseLabel: "House 22", stay, today: "2026-12-19", onClose: async () => {}, onLeaveOpen: async () => {} }))
-    assert.ok(t.includes("Dec 19 – Dec 21 are closed on Airbnb, but open on the website"))
-    assert.ok(t.includes("3 nights a website guest can still book"))
-    assert.ok(t.includes("Close Dec 19 – Dec 21 on the website too"))
-    assert.ok(t.includes("Leave them open"))
-    assert.ok(t.includes("our calendar link sends them back to Airbnb"))
+test("closed card: offers to record the booking with the dates filled in, or to leave it; no email", () => {
+    const stay = { id: "airbnb:house-23:2026-12-26:2026-12-28", house: "house-23", kind: "closed", checkIn: "2026-12-26", checkOut: "2026-12-28", status: "closed", guestName: null, guests: null, eventKey: "2026-12-26:2026-12-28" }
+    const html = renderToStaticMarkup(React.createElement(ClosedCard, { houseLabel: "House 23", stay, recordHref: "/admin/add?house=house-23&checkIn=2026-12-26&checkOut=2026-12-28", onLeaveOpen: async () => {} }))
+    const t = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")
+    assert.ok(t.includes("Dec 26 → Dec 28 · 2 nights closed on Airbnb, with no booking here"))
+    assert.ok(t.includes("booked on WhatsApp or by phone"))
+    assert.ok(t.includes("Record the booking for Dec 26 → Dec 28"))
+    assert.ok(html.includes('href="/admin/add?house=house-23&amp;checkIn=2026-12-26&amp;checkOut=2026-12-28"'))
+    assert.ok(t.includes("Not a booking: leave it"))
+    assert.ok(t.includes("No email goes to the guest"))
+    assert.ok(!t.includes("Close "), "closing on the website is no longer offered")
 })

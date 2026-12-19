@@ -10,6 +10,7 @@ import { SegmentedControl } from "@/components/segmented-control"
 import { DateRangePicker, dayKey, dayLabel } from "@/components/date-range-picker"
 import { ADMIN_NIGHTLY_PRICE_RWF, USD_TO_RWF } from "@/lib/currency"
 import { forgetBookings } from "@/lib/admin-data"
+import { readBookingPrefill } from "@/lib/booking-prefill"
 
 type CheckState = "checking" | "ok" | "failed"
 
@@ -92,6 +93,16 @@ export default function AdminAddBookingPage() {
         setUnavailable(new Set())
         fetchUnavailable()
     }, [fetchUnavailable])
+
+    // Opened from the Calendar on nights closed on Airbnb: house and dates filled in
+    useEffect(() => {
+        const prefill = readBookingPrefill(window.location.search, houses.map((h) => h.slug))
+        if (!prefill) return
+        setHouse(prefill.house)
+        setCheckIn(prefill.checkIn)
+        setCheckOut(prefill.checkOut)
+        setPickerKey((k) => k + 1)
+    }, [])
 
     // No background refresh: availability is read on load and after each save,
     // and the server checks the dates again when the booking is saved.

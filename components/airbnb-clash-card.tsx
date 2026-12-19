@@ -4,7 +4,6 @@ import { useState } from "react"
 import { format, parseISO } from "date-fns"
 import { ExternalLink, Loader2, MailX } from "lucide-react"
 import { daysBetween, type CalendarStay } from "@/lib/calendar-grid"
-import { stayNights } from "@/lib/date-ranges"
 import { formatRwf, formatUsd, USD_TO_RWF } from "@/lib/currency"
 import { mergeTotal, nightlyRwf, parseRwf, type MergeBooking, type MergeRequest } from "@/lib/airbnb-merge"
 
@@ -256,35 +255,30 @@ export function MergeCard({
 export function ClosedCard({
     houseLabel,
     stay,
-    today,
-    onClose,
+    recordHref,
     onLeaveOpen,
 }: {
     houseLabel: string
-    /** A "Not available" piece: nights closed on Airbnb that are open here */
+    /** A "Not available" piece: nights closed on Airbnb that are not recorded here */
     stay: CalendarStay
-    today: string
-    onClose: (nights: string[]) => Promise<void>
+    /** Add booking, filled in with the house and these dates */
+    recordHref: string
     onLeaveOpen: () => Promise<void>
 }) {
-    const [busy, setBusy] = useState<"close" | "leave" | null>(null)
+    const [busy, setBusy] = useState(false)
     const [error, setError] = useState<string | null>(null)
-    // Only nights from today on can still be sold
-    const from = stay.checkIn > today ? stay.checkIn : today
-    const nights = stayNights(from, stay.checkOut)
-    const lastNight = nights[nights.length - 1]
-    const span = nights.length === 1 ? day(from) : `${day(from)} – ${day(lastNight)}`
+    const nights = daysBetween(stay.checkIn, stay.checkOut)
+    const span = `${day(stay.checkIn)} → ${day(stay.checkOut)}`
 
-    const run = async (what: "close" | "leave") => {
-        setBusy(what)
+    const leave = async () => {
+        setBusy(true)
         setError(null)
         try {
-            if (what === "close") await onClose(nights)
-            else await onLeaveOpen()
+            await onLeaveOpen()
         } catch {
-            setError(what === "close" ? "The nights couldn't be closed. Nothing was changed." : "That didn't save. Try again.")
+            setError("That didn't save. Try again.")
         } finally {
-            setBusy(null)
+            setBusy(false)
         }
     }
 
@@ -292,18 +286,14 @@ export function ClosedCard({
         <div className="px-5 sm:px-6 py-5 flex flex-col gap-4">
             <div className="flex items-center gap-2">
                 <span className="px-2.5 py-1 rounded-full bg-[#ECECEA] text-[#3D3D3A] text-xs font-bold">Closed on Airbnb</span>
-                <span className="text-xs text-muted-foreground">{houseLabel} · not a guest</span>
+                <span className="text-xs text-muted-foreground">{houseLabel} · not recorded here</span>
             </div>
             <div className="flex flex-col gap-1.5">
                 <h3 className="text-lg font-bold text-foreground">
-                    {span} {nights.length === 1 ? "is" : "are"} closed on Airbnb, but open on the website
+                    {span} · {plural(nights, "night")} closed on Airbnb, with no booking here
                 </h3>
                 <p className="text-sm leading-relaxed text-[#484848]">
-                    Nobody is staying. Airbnb closes nights when you close them there, or because of its own rules, such as preparation time or how far ahead guests can book.
-                    Airbnb doesn't say which.
-                </p>
-                <p className="text-sm font-semibold text-[#7A4B00]">
-                    {plural(nights.length, "night")} a website guest can still book
+                    Usually that's a stay booked on WhatsApp or by phone, closed on Airbnb so nobody else books it. Record it here as a booking by hand: the dates are filled in.
                 </p>
             </div>
             {error && (
@@ -311,23 +301,20 @@ export function ClosedCard({
                     {error}
                 </p>
             )}
-            <button type="button" onClick={() => run("close")} disabled={busy !== null || nights.length === 0} className={PRIMARY}>
-                {busy === "close" && <Loader2 className="h-4 w-4 animate-spin" />}
-                Close {span} on the website too
-            </button>
+            <a href={recordHref} className={`${PRIMARY} no-underline`}>
+                Record the booking for {span}
+            </a>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <button type="button" onClick={() => run("leave")} disabled={busy !== null} className={OUTLINE}>
-                    {busy === "leave" && <Loader2 className="h-4 w-4 animate-spin" />}
-                    Leave them open
+                <button type="button" onClick={leave} disabled={busy} className={OUTLINE}>
+                    {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+                    Not a booking: leave it
                 </button>
                 <a href={AIRBNB_CALENDAR} target="_blank" rel="noopener noreferrer" className={`${OUTLINE} no-underline`}>
                     Open on Airbnb
                     <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
                 </a>
             </div>
-            <p className="text-xs leading-snug text-muted-foreground">
-                Closing them blocks them here, and our calendar link sends them back to Airbnb. To reopen them later, unblock them here as well as on Airbnb.
-            </p>
+            <p className="text-xs leading-snug text-muted-foreground">No email goes to the guest. Once the booking is saved, these nights stop showing grey.</p>
         </div>
     )
 }

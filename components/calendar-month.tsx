@@ -9,7 +9,7 @@ import { weekBars, type CalendarStay, type WeekBar } from "@/lib/calendar-grid"
 
 // The houses' blue and orange, as on the Dashboard (components/earnings-insights.tsx),
 // a shade deeper so white names on the bars stay readable (4.5:1 or more)
-export const HOUSE_COLOR: Record<string, string> = { "house-23": "#1F6FCC", "house-22": "#C2410C" }
+export const HOUSE_COLOR: Record<string, string> = { "house-23": "#222222", "house-22": "#8A6A55" }
 export const colorOf = (house: string) => HOUSE_COLOR[house] ?? "#222222"
 /** The ring on "Not available" nights the website still sells */
 export const LOOK = "#E0A35A"
@@ -207,7 +207,7 @@ function StayBar({
     const top = tight ? 36 + bar.slot * 28 : 40
     const r = `${h / 2}px`
     const name = `${both ? `${shortName(stay.house)} · ` : ""}${stayLabel(stay)}${bar.continuesTo ? ` → ${label(bar.continuesTo)}` : ""}`
-    const aria = `${shortName(stay.house) ? `House ${shortName(stay.house)}: ` : ""}${stayLabel(stay)}, ${label(stay.checkIn)} to ${label(stay.checkOut)}${stay.linkedEvent ? ", merged with an Airbnb reservation" : ""}${warn ? ", overlaps another stay" : ""}${look ? ", still open on the website" : ""}`
+    const aria = `${shortName(stay.house) ? `House ${shortName(stay.house)}: ` : ""}${stayLabel(stay)}, ${label(stay.checkIn)} to ${label(stay.checkOut)}${stay.linkedEvent ? ", merged with an Airbnb reservation" : ""}${warn ? ", overlaps another stay" : ""}${look ? ", closed on Airbnb but not recorded here" : ""}`
     return (
         <button
             type="button"
