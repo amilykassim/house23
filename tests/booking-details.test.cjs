@@ -1,0 +1,200 @@
+// components/booking-details.tsx: one booking's details and actions, shared by
+// the Bookings page and the Calendar's booking modal. It was moved out of the
+// Bookings page unchanged; these tests render it next to a frozen copy of the
+// page's old markup (tests/fixtures/legacy-booking-details.tsx) and check the
+// HTML is the same, then pin what the actions send. Guest details are invented.
+require("./helpers/tsx-loader.cjs")
+const { test } = require("node:test")
+const assert = require("node:assert/strict")
+const React = require("react")
+const { renderToStaticMarkup } = require("react-dom/server")
+const { BookingDetails, useBookingActions } = require("../components/booking-details.tsx")
+const { LegacyBookingDetails } = require("./fixtures/legacy-booking-details.tsx")
+
+const base = {
+    id: "VS-TEST1",
+    house: "house-23",
+    houseName: "House 23",
+    guestName: "Test Guest",
+    guestEmail: "guest@example.com",
+    guestPhone: "+250 700 000 000",
+    checkIn: "2099-03-10",
+    checkOut: "2099-03-14",
+    nights: 4,
+    guests: 2,
+    pricePerNight: 51,
+    cleaningFee: 10,
+    serviceFee: 0,
+    total: 214,
+    totalRwf: 314_000,
+    source: "website",
+    momoTransactionId: "MOMO-TEST-1",
+    specialRequests: "A late arrival",
+    status: "confirmed",
+    createdAt: "2099-01-02T09:30:00.000Z",
+}
+
+const noop = () => {}
+const state = (over = {}) => ({
+    updatingStatus: null,
+    deletingBooking: null,
+    confirmDelete: null,
+    setConfirmDelete: noop,
+    rejectingBooking: null,
+    setRejectingBooking: noop,
+    confirmingBooking: null,
+    setConfirmingBooking: noop,
+    selectedReason: "dates_unavailable",
+    setSelectedReason: noop,
+    editingDates: null,
+    setEditingDates: noop,
+    datesDraft: { checkIn: null, checkOut: null, amount: "" },
+    setDatesDraft: noop,
+    takenForMove: null,
+    savingDates: false,
+    handleStatusChange: noop,
+    openDatesForm: noop,
+    handleDatesSave: noop,
+    handleDelete: noop,
+    ...over,
+})
+
+const bookings = [
+    ["confirmed, upcoming", base],
+    ["pending, upcoming", { ...base, status: "pending" }],
+    ["cancelled, upcoming", { ...base, status: "cancelled" }],
+    ["confirmed, checked out", { ...base, checkIn: "2020-03-10", checkOut: "2020-03-14" }],
+    ["pending, checked out", { ...base, status: "pending", checkIn: "2020-03-10", checkOut: "2020-03-14" }],
+    ["added by hand, no email, cleaning, MoMo or requests", { ...base, source: "manual", guestEmail: "", cleaningFee: 0, momoTransactionId: "", specialRequests: "", guests: 1, nights: 1, checkOut: "2099-03-11" }],
+]
+const states = [
+    ["at rest", {}],
+    ["asking to delete", { confirmDelete: base.id }],
+    ["deleting", { confirmDelete: base.id, deletingBooking: base.id }],
+    ["rejecting", { rejectingBooking: base.id, selectedReason: "dates_unavailable" }],
+    ["re-confirming", { confirmingBooking: base.id }],
+    ["status being saved", { updatingStatus: base.id }],
+    ["changing dates", { editingDates: base.id, datesDraft: { checkIn: "2099-03-10", checkOut: "2099-03-14", amount: "314000" }, takenForMove: { id: base.id, nights: new Set(["2099-03-20"]) } }],
+    ["saving dates", { editingDates: base.id, datesDraft: { checkIn: "2099-03-10", checkOut: null, amount: "1" }, savingDates: true }],
+    ["another booking's state", { confirmDelete: "OTHER", rejectingBooking: "OTHER", editingDates: "OTHER", updatingStatus: "OTHER" }],
+]
+
+for (const [bName, booking] of bookings) {
+    for (const [sName, over] of states) {
+        test(`same HTML as the old Bookings page: ${bName}, ${sName}`, () => {
+            const s = state(over)
+            const before = renderToStaticMarkup(React.createElement(LegacyBookingDetails, { booking, s }))
+            const after = renderToStaticMarkup(React.createElement(BookingDetails, { booking, actions: s }))
+            assert.ok(before.length > 200)
+            assert.equal(after, before)
+        })
+    }
+}
+
+test("the markup shows what the page showed: guest, stay, payment, actions", () => {
+    const html = renderToStaticMarkup(React.createElement(BookingDetails, { booking: { ...base, status: "pending" }, actions: state() }))
+    for (const text of ["Test Guest", "guest@example.com", "4 nights · VS-TEST1", "314,000 RWF", "Accept Booking", "Reject Booking", "Change dates", "Special requests: </span>A late arrival"]) {
+        assert.ok(html.includes(text), `missing ${text}`)
+    }
+})
+
+// --- The actions: what they send, and who hears about it ---
+
+// Renders a component that calls the hook once and hands back its actions.
+// Calls made after the render (fetch, setBookings, callbacks) still run;
+// the hook's own state can't change outside a render, which is fine here.
+function hookWith({ list = [base], onChanged, onDeleted } = {}) {
+    const calls = { set: [], changed: [], deleted: [] }
+    let actions
+    let current = list
+    const setBookings = (update) => {
+        current = typeof update === "function" ? update(current) : update
+        calls.set.push(current)
+    }
+    function Probe() {
+        actions = useBookingActions(list, setBookings, {
+            onChanged: onChanged === false ? undefined : (id) => calls.changed.push(id),
+            onDeleted: onDeleted === false ? undefined : (id) => calls.deleted.push(id),
+        })
+        return null
+    }
+    renderToStaticMarkup(React.createElement(Probe))
+    return { actions, calls }
+}
+
+function fakeFetch(respond) {
+    const sent = []
+    global.fetch = async (url, init = {}) => {
+        sent.push({ url, method: init.method || "GET", body: init.body ? JSON.parse(init.body) : undefined })
+        const { ok = true, status = 200, json = {} } = respond(url, init) || {}
+        return { ok, status, json: async () => json }
+    }
+    return sent
+}
+
+test("status change: PATCH with the reason, the list updates, the page hears about it", async () => {
+    const sent = fakeFetch(() => ({ json: { success: true } }))
+    const { actions, calls } = hookWith()
+    await actions.handleStatusChange(base.id, "cancelled", "dates_unavailable")
+    assert.deepEqual(sent, [{ url: "/api/bookings", method: "PATCH", body: { id: base.id, status: "cancelled", rejectionReason: "dates_unavailable" } }])
+    assert.equal(calls.set.at(-1)[0].status, "cancelled")
+    assert.deepEqual(calls.changed, [base.id])
+})
+
+test("status change refused by the server: nothing changes and nobody hears", async () => {
+    fakeFetch(() => ({ ok: false, status: 500 }))
+    const { actions, calls } = hookWith()
+    await actions.handleStatusChange(base.id, "confirmed")
+    assert.deepEqual(calls.set, [])
+    assert.deepEqual(calls.changed, [])
+})
+
+test("status change works without an onChanged (the Bookings page passes none)", async () => {
+    fakeFetch(() => ({ json: { success: true } }))
+    const { actions, calls } = hookWith({ onChanged: false })
+    await actions.handleStatusChange(base.id, "confirmed")
+    assert.equal(calls.set.at(-1)[0].status, "confirmed")
+})
+
+test("delete: DELETE by id, the booking leaves the list, onDeleted and onChanged run", async () => {
+    const sent = fakeFetch(() => ({}))
+    const { actions, calls } = hookWith({ list: [base, { ...base, id: "VS-TEST2" }] })
+    await actions.handleDelete(base.id)
+    assert.deepEqual(sent.map((s) => [s.url, s.method]), [[`/api/bookings?id=${base.id}`, "DELETE"]])
+    assert.deepEqual(calls.set.at(-1).map((b) => b.id), ["VS-TEST2"])
+    assert.deepEqual(calls.deleted, [base.id])
+    assert.deepEqual(calls.changed, [base.id])
+})
+
+test("delete refused: the booking stays and nobody hears", async () => {
+    fakeFetch(() => ({ ok: false, status: 500 }))
+    const { actions, calls } = hookWith()
+    await actions.handleDelete(base.id)
+    assert.deepEqual(calls.set, [])
+    assert.deepEqual(calls.deleted, [])
+    assert.deepEqual(calls.changed, [])
+})
+
+test("save dates: PATCH, the booking takes the server's version, onChanged runs; a refusal changes nothing", async () => {
+    const moved = { ...base, checkIn: "2099-03-11", checkOut: "2099-03-15" }
+    let sent = fakeFetch(() => ({ json: { booking: moved } }))
+    let probe = hookWith()
+    await probe.actions.handleDatesSave(base)
+    assert.equal(sent[0].method, "PATCH")
+    assert.equal(sent[0].body.id, base.id)
+    assert.equal(probe.calls.set.at(-1)[0].checkIn, "2099-03-11")
+    assert.deepEqual(probe.calls.changed, [base.id])
+
+    sent = fakeFetch(() => ({ ok: false, status: 409, json: { error: "Taken", unavailableDates: ["2099-03-12"] } }))
+    probe = hookWith()
+    await probe.actions.handleDatesSave(base)
+    assert.deepEqual(probe.calls.set, [])
+    assert.deepEqual(probe.calls.changed, [])
+})
+
+test("opening the dates form reads the house's blocked nights", async () => {
+    const sent = fakeFetch(() => ({ json: { dates: [] } }))
+    const { actions } = hookWith()
+    actions.openDatesForm(base)
+    assert.deepEqual(sent.map((s) => s.url), ["/api/blocked-dates?house=house-23"])
+})

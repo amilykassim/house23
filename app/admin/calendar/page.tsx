@@ -1,139 +1,126 @@
 "use client"
 
-import { useState, useEffect, useCallback, useMemo, useRef } from "react"
-import {
-    format,
-    addMonths,
-    subMonths,
-    startOfMonth,
-    endOfMonth,
-    startOfWeek,
-    endOfWeek,
-    eachDayOfInterval,
-    isSameMonth,
-    isSameDay,
-    isBefore,
-    startOfDay,
-    subDays,
-    parseISO,
-} from "date-fns"
-import { ChevronLeft, ChevronRight, Lock, Unlock, Loader2, RefreshCw, Copy, Check } from "lucide-react"
-import { houses } from "@/lib/houses"
-import { nightsOf, upcomingBlockedRuns, type BlockedRun } from "@/lib/date-ranges"
-import { loadBookings } from "@/lib/admin-data"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { addMonths, format, parseISO } from "date-fns"
+import { Check, ChevronLeft, ChevronRight, Copy, Home, Loader2, Lock, RefreshCw, Settings, TriangleAlert, Unlock } from "lucide-react"
 import { toast } from "sonner"
+import { houses } from "@/lib/houses"
+import { nightsOf } from "@/lib/date-ranges"
+import { loadBookings } from "@/lib/admin-data"
+import { formatRwf, formatUsd } from "@/lib/currency"
+import { CHECK_IN_TIME, CHECKOUT_TIME } from "@/lib/stay-times"
+import {
+    assignLanes,
+    blockedByHandInMonth,
+    bookedNights,
+    buildStays,
+    clashNights,
+    comingUp,
+    daysBetween,
+    daysInMonth,
+    defaultStay,
+    doubleBookings,
+    isPickable,
+    monthWeeks,
+    nightsTaken,
+    previousStay,
+    splitPicked,
+    whenText,
+    type AirbnbEvent,
+    type CalendarStay,
+    type ComingUpRow,
+} from "@/lib/calendar-grid"
+import { exportUrl, postBlockedDates, readAirbnb, readBlockedDates, readFeedReads, unblockWithUndo, type FeedRead } from "@/lib/calendar-actions"
 import { SegmentedControl } from "@/components/segmented-control"
-import { BlockedTimeline } from "@/components/blocked-timeline"
 import { Skeleton, rise, undoable } from "@/components/admin-motion"
+import { AdminModal } from "@/components/admin-modal"
+import { BookingDetails, useBookingActions, type Booking } from "@/components/booking-details"
+import { CalendarMonth, colorOf, stayLabel, type CellInfo } from "@/components/calendar-month"
 
-const ARROW_BUTTON =
-    "w-11 h-11 shrink-0 rounded-full border border-[#B0B0B0] bg-card flex items-center justify-center text-foreground hover:bg-[#F7F7F7]"
-const TEXT_LINK = "min-h-11 text-sm font-semibold text-foreground underline underline-offset-4"
+const BOTH = "both"
+const HOUSES = houses.map((h) => h.slug)
+const houseName = (slug: string) => houses.find((h) => h.slug === slug)?.name ?? slug
+const shortName = (slug: string) => houseName(slug).replace(/^House\s+/i, "")
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
+const dayLabel = (key: string) => format(parseISO(key), "MMM d")
+const fullDay = (key: string) => format(parseISO(key), "EEE, MMM d")
 
-// A booking as the calendar needs it: whose nights a blocked run is
-interface Stay {
-    id: string
-    house: string
-    guestName: string
-    checkIn: string
-    checkOut: string
-    status: string
+const ROUND_ARROW =
+    "w-10 h-10 sm:w-11 sm:h-11 shrink-0 rounded-full border border-[#DDDDDD] bg-card flex items-center justify-center text-foreground hover:bg-[#F7F7F7]"
+const TEXT_LINK = "min-h-11 px-1 text-sm font-semibold text-foreground underline underline-offset-4"
+const PILL_OUTLINE = "min-h-10 px-4 rounded-full border border-[#B0B0B0] bg-card text-sm font-semibold text-foreground hover:bg-[#F7F7F7]"
+const CARD = "m-card rounded-3xl border border-[#DDDDDD] bg-card"
+
+type Mode = "stays" | "block"
+interface HouseData {
+    blocked: string[]
+    airbnb: { dates: string[]; events: AirbnbEvent[] } | null
+    reads: FeedRead[] | null
 }
-
-interface AirbnbEvent {
-    start: string
-    end: string
-    summary: string
-}
+const EMPTY_HOUSE: HouseData = { blocked: [], airbnb: null, reads: null }
 
 export default function AdminCalendarPage() {
-    const [currentMonth, setCurrentMonth] = useState(new Date())
-    const [selectedHouse, setSelectedHouse] = useState(houses[0].slug)
-    const [blockedDates, setBlockedDates] = useState<Set<string>>(new Set())
-    const [airbnbDates, setAirbnbDates] = useState<Set<string>>(new Set())
-    const [airbnbEvents, setAirbnbEvents] = useState<AirbnbEvent[]>([])
-    const [selectedDates, setSelectedDates] = useState<Set<string>>(new Set())
+    const todayKey = format(new Date(), "yyyy-MM-dd")
+    const [view, setView] = useState<string>(BOTH)
+    const [month, setMonth] = useState(todayKey.slice(0, 7))
+    const [monthDir, setMonthDir] = useState<"next" | "prev">("next")
+    const [mode, setMode] = useState<Mode>("stays")
+    const [bookings, setBookings] = useState<Booking[]>([])
+    const [data, setData] = useState<Record<string, HouseData>>({})
     const [loading, setLoading] = useState(true)
     const [syncing, setSyncing] = useState(false)
     const [saving, setSaving] = useState(false)
-    const [copied, setCopied] = useState(false)
-    const [mounted, setMounted] = useState(false)
     const [lastSynced, setLastSynced] = useState<Date | null>(null)
-    // Latest downloads of this house's export feed (by Airbnb or anything else)
-    const [feedReads, setFeedReads] = useState<{ at: string; userAgent: string }[] | null>(null)
+    const [picked, setPicked] = useState<Set<string>>(new Set())
     const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null)
-
-    const today = startOfDay(new Date())
-    const todayKey = format(today, "yyyy-MM-dd")
-    // Bookings, to say which blocked nights belong to a confirmed stay
-    const [stays, setStays] = useState<Stay[]>([])
-    // The blocked run folding away after Unblock (by its first night)
+    const [selectedId, setSelectedId] = useState<string | null>(null)
+    const [modalBooking, setModalBooking] = useState<string | null>(null)
+    const [settingsOpen, setSettingsOpen] = useState(false)
+    // The Coming up row folding away after Unblock
     const [leaving, setLeaving] = useState<string | null>(null)
-    // Which way the month grid slides when the month changes
-    const [monthDir, setMonthDir] = useState<"next" | "prev">("next")
-    const houseRef = useRef(selectedHouse)
-    houseRef.current = selectedHouse
+    const [copied, setCopied] = useState<string | null>(null)
+    const [origin, setOrigin] = useState("")
 
-    useEffect(() => {
-        loadBookings<Stay>()
-            .then(setStays)
-            .catch(() => {})
+    const both = view === BOTH
+    const shown = both ? HOUSES : [view]
+    const blockMode = mode === "block" && !both
+
+    // --- Loading ---
+
+    const setHouse = (house: string, patch: Partial<HouseData>) =>
+        setData((prev) => ({ ...prev, [house]: { ...EMPTY_HOUSE, ...prev[house], ...patch } }))
+
+    const loadBlocked = useCallback(async () => {
+        const results = await Promise.all(HOUSES.map((h) => readBlockedDates(fetch, h).then((d) => [h, d] as const, () => null)))
+        if (results.some((r) => r === null)) setMessage({ type: "error", text: "Failed to load blocked dates" })
+        for (const r of results) if (r) setHouse(r[0], { blocked: r[1] })
+    }, [])
+
+    const loadAirbnb = useCallback(async () => {
+        const results = await Promise.all(HOUSES.map((h) => readAirbnb(fetch, h).then((d) => [h, d] as const, () => null)))
+        // An Airbnb read that fails keeps what was shown, as before
+        for (const r of results) if (r) setHouse(r[0], { airbnb: r[1] })
+        if (results.some((r) => r !== null)) setLastSynced(new Date())
+    }, [])
+
+    const loadReads = useCallback(async () => {
+        const results = await Promise.all(HOUSES.map(async (h) => [h, await readFeedReads(fetch, h)] as const))
+        for (const [h, reads] of results) setHouse(h, { reads })
     }, [])
 
     useEffect(() => {
-        setMounted(true)
-    }, [])
-
-    const fetchBlockedDates = useCallback(async () => {
-        setLoading(true)
-        try {
-            const res = await fetch(`/api/blocked-dates?house=${selectedHouse}`)
-            const data = await res.json()
-            setBlockedDates(new Set(data.dates || []))
-        } catch {
-            setMessage({ type: "error", text: "Failed to load blocked dates" })
-        } finally {
-            setLoading(false)
-        }
-    }, [selectedHouse])
-
-    const fetchAirbnbDates = useCallback(async () => {
-        try {
-            const res = await fetch(`/api/airbnb-sync?house=${selectedHouse}`)
-            const data = await res.json()
-            setAirbnbDates(new Set(data.dates || []))
-            setAirbnbEvents(data.events || [])
-            setLastSynced(new Date())
-        } catch {
-            // silently fail for airbnb sync
-        }
-    }, [selectedHouse])
-
-    const fetchFeedReads = useCallback(async () => {
-        try {
-            const res = await fetch(`/api/calendar/${selectedHouse}/reads`)
-            const data = await res.json()
-            setFeedReads(data.reads || [])
-        } catch {
-            setFeedReads(null)
-        }
-    }, [selectedHouse])
-
-    useEffect(() => {
-        fetchBlockedDates()
-        fetchAirbnbDates()
-        fetchFeedReads()
-        setSelectedDates(new Set())
-    }, [fetchBlockedDates, fetchAirbnbDates, fetchFeedReads])
+        setOrigin(window.location.origin)
+        loadBookings<Booking>().then(setBookings).catch(() => {})
+        Promise.all([loadBlocked(), loadAirbnb(), loadReads()]).finally(() => setLoading(false))
+    }, [loadBlocked, loadAirbnb, loadReads])
 
     // No background refresh here: an open admin tab would keep the database
     // awake. "Sync now" re-reads blocked dates and Airbnb on demand.
-
-    const handleSyncAirbnb = async () => {
+    const handleSync = async () => {
         setSyncing(true)
         setMessage(null)
         try {
-            await Promise.all([fetchBlockedDates(), fetchAirbnbDates(), fetchFeedReads()])
+            await Promise.all([loadBlocked(), loadAirbnb(), loadReads()])
             setMessage({ type: "success", text: "Airbnb calendar synced successfully" })
         } catch {
             setMessage({ type: "error", text: "Failed to sync with Airbnb" })
@@ -142,363 +129,369 @@ export default function AdminCalendarPage() {
         }
     }
 
-    const icalExportUrl = mounted
-        ? `${window.location.origin}/api/calendar/${selectedHouse}/ical`
-        : ""
+    // The booking modal's actions; a change to a booking moves blocked nights, so re-read them
+    const actions = useBookingActions(bookings, setBookings, {
+        onChanged: () => void loadBlocked(),
+        onDeleted: () => setModalBooking(null),
+    })
 
-    const copyIcalUrl = () => {
-        navigator.clipboard.writeText(icalExportUrl)
-        setCopied(true)
-        setTimeout(() => setCopied(false), 2000)
+    // --- What the month shows ---
+
+    const blockedOf = useMemo(() => Object.fromEntries(HOUSES.map((h) => [h, data[h]?.blocked ?? []])), [data])
+    const allStays = useMemo(
+        () =>
+            buildStays({
+                bookings,
+                airbnb: Object.fromEntries(HOUSES.map((h) => [h, data[h]?.airbnb?.events ?? []])),
+                blocked: blockedOf,
+                houses: HOUSES,
+            }),
+        [bookings, data, blockedOf]
+    )
+    const stays = useMemo(() => allStays.filter((s) => shown.includes(s.house)), [allStays, shown])
+    const lanes = useMemo(() => assignLanes(allStays), [allStays])
+    const clashes = useMemo(() => doubleBookings(stays), [stays])
+    const clashing = useMemo(() => new Set(clashes.flatMap((c) => [c.first.id, c.second.id])), [clashes])
+    const clashMaps = useMemo(() => Object.fromEntries(shown.map((h) => [h, clashNights(stays, h)])), [stays, shown])
+    const heldByBooking = useMemo(() => Object.fromEntries(HOUSES.map((h) => [h, bookedNights(allStays, h)])), [allStays])
+    const blockedSet = useMemo(() => Object.fromEntries(HOUSES.map((h) => [h, new Set(blockedOf[h])])), [blockedOf])
+    const airbnbSet = useMemo(() => Object.fromEntries(HOUSES.map((h) => [h, new Set(data[h]?.airbnb?.dates ?? [])])), [data])
+    const weeks = useMemo(() => monthWeeks(month), [month])
+
+    const selected = stays.find((s) => s.id === selectedId) ?? defaultStay(stays, todayKey)
+    const upcomingClashes = clashes.filter((c) => c.to > todayKey || c.from.slice(0, 7) === month)
+
+    const handByHouse = (h: string, day: string) => blockedSet[h].has(day) && !heldByBooking[h].has(day)
+    const cell = (day: string): CellInfo => {
+        const blockedBy = shown.filter((h) => handByHouse(h, day)).map(shortName)
+        const clash = Math.max(0, ...shown.map((h) => clashMaps[h]?.get(day) ?? 0))
+        const bothFree =
+            both && shown.every((h) => !blockedSet[h].has(day) && !airbnbSet[h].has(day) && !stays.some((s) => s.house === h && s.checkIn <= day && s.checkOut > day))
+        const pickable = blockMode && isPickable(day, { month, today: todayKey, airbnbDates: airbnbSet[view], heldByBooking: heldByBooking[view] })
+        const isPicked = blockMode && picked.has(day)
+        return { blockedBy, clash, bothFree, pickable, picked: isPicked, pickedBlocked: isPicked && blockedSet[view].has(day) }
     }
 
-    const toggleDate = (dateStr: string, date: Date) => {
-        if (isBefore(date, today)) return
-        setSelectedDates((prev) => {
+    const takenText = shown
+        .map((h) => {
+            const taken = nightsTaken(month, blockedOf[h], data[h]?.airbnb?.dates ?? [])
+            return `${both ? `${houseName(h)}: ` : ""}${taken} of ${daysInMonth(month)} nights taken`
+        })
+        .join(" · ")
+
+    // --- Switching ---
+
+    const pickView = (next: string) => {
+        setView(next)
+        setPicked(new Set())
+        setMessage(null)
+        if (next === BOTH) setMode("stays")
+    }
+    const goMonth = (step: number) => {
+        setMonthDir(step > 0 ? "next" : "prev")
+        setMonth((m) => format(addMonths(parseISO(`${m}-01`), step), "yyyy-MM"))
+    }
+    const showStay = (stay: CalendarStay) => {
+        setSelectedId(stay.id)
+        setMode("stays")
+        const first = stay.checkIn > todayKey ? stay.checkIn : todayKey < stay.checkOut ? todayKey : stay.checkIn
+        if (first.slice(0, 7) !== month) {
+            setMonthDir(first.slice(0, 7) > month ? "next" : "prev")
+            setMonth(first.slice(0, 7))
+        }
+    }
+
+    // --- Block dates ---
+
+    const { toBlock, toUnblock } = blockMode ? splitPicked(picked, blockedSet[view]) : { toBlock: [], toUnblock: [] }
+    const togglePick = (day: string) => {
+        setMessage(null)
+        setPicked((prev) => {
             const next = new Set(prev)
-            if (next.has(dateStr)) {
-                next.delete(dateStr)
-            } else {
-                next.add(dateStr)
-            }
+            if (next.has(day)) next.delete(day)
+            else next.add(day)
             return next
         })
     }
+    const selectAllBlocked = () =>
+        setPicked((prev) => new Set([...Array.from(prev), ...blockedByHandInMonth(month, todayKey, blockedOf[view], heldByBooking[view])]))
 
-    const handleBlockDates = async () => {
-        if (selectedDates.size === 0) return
+    const sendBlocked = async (dates: string[], action: "block" | "unblock") => {
+        if (dates.length === 0) return
+        const house = view
         setSaving(true)
         setMessage(null)
         try {
-            const res = await fetch("/api/blocked-dates", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    house: selectedHouse,
-                    dates: Array.from(selectedDates),
-                    action: "block",
-                }),
+            const next = await postBlockedDates(fetch, house, dates, action)
+            setHouse(house, { blocked: next })
+            setPicked(new Set())
+            setMessage({
+                type: "success",
+                text:
+                    action === "block"
+                        ? `Blocked ${plural(dates.length, "night")} on ${houseName(house)}. Airbnb closes them on its next read.`
+                        : `Unblocked ${plural(dates.length, "night")} on ${houseName(house)}.`,
             })
-            const data = await res.json()
-            setBlockedDates(new Set(data.dates || []))
-            setSelectedDates(new Set())
-            setMessage({ type: "success", text: `${selectedDates.size} date(s) blocked` })
         } catch {
-            setMessage({ type: "error", text: "Failed to block dates" })
+            setMessage({ type: "error", text: action === "block" ? "Failed to block dates" : "Failed to unblock dates" })
         } finally {
             setSaving(false)
         }
     }
 
-    const handleUnblockDates = async () => {
-        if (selectedDates.size === 0) return
-        setSaving(true)
-        setMessage(null)
-        try {
-            const res = await fetch("/api/blocked-dates", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    house: selectedHouse,
-                    dates: Array.from(selectedDates),
-                    action: "unblock",
-                }),
-            })
-            const data = await res.json()
-            setBlockedDates(new Set(data.dates || []))
-            setSelectedDates(new Set())
-            setMessage({ type: "success", text: `${selectedDates.size} date(s) unblocked` })
-        } catch {
-            setMessage({ type: "error", text: "Failed to unblock dates" })
-        } finally {
-            setSaving(false)
-        }
-    }
-
-    const selectAllBlockedInMonth = () => {
-        const monthStart = startOfMonth(currentMonth)
-        const monthEnd = endOfMonth(currentMonth)
-        const days = eachDayOfInterval({ start: monthStart, end: monthEnd })
-        const newSelected = new Set(selectedDates)
-        days.forEach((day) => {
-            const dateStr = format(day, "yyyy-MM-dd")
-            if (blockedDates.has(dateStr) && !isBefore(day, today)) {
-                newSelected.add(dateStr)
-            }
-        })
-        setSelectedDates(newSelected)
-    }
-
-    const clearSelection = () => setSelectedDates(new Set())
-
-    // Calendar grid
-    const monthStart = startOfMonth(currentMonth)
-    const monthEnd = endOfMonth(currentMonth)
-    const calendarStart = startOfWeek(monthStart)
-    const calendarEnd = endOfWeek(monthEnd)
-    const calendarDays = eachDayOfInterval({ start: calendarStart, end: calendarEnd })
-
-    const weekDays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-
-    const selectedHouseData = houses.find((h) => h.slug === selectedHouse)
-
-    const dayOf = (key: string) => new Date(key + "T00:00:00")
-
-    // Confirmed stays of this house, night by night
-    const stayByNight = useMemo(() => {
-        const map = new Map<string, Stay>()
-        for (const stay of stays) {
-            if (stay.house !== selectedHouse || stay.status !== "confirmed") continue
-            for (const night of nightsOf({ start: stay.checkIn, end: format(subDays(parseISO(stay.checkOut), 1), "yyyy-MM-dd") })) {
-                map.set(night, stay)
-            }
-        }
-        return map
-    }, [stays, selectedHouse])
-    const runs = upcomingBlockedRuns(blockedDates, todayKey, (night) => stayByNight.get(night)?.id ?? null)
-    const bookingName = (id: string) => stays.find((s) => s.id === id)?.guestName || "a guest"
-
-    // Unblock a run blocked by hand: it leaves the list at once, and the
-    // request goes out when the Undo toast runs out
-    const unblockRun = (run: BlockedRun) => {
-        const house = selectedHouse
-        const houseName = selectedHouseData?.name ?? house
+    // A run blocked by hand, from Coming up: it leaves the list at once, and
+    // the request goes out when the Undo toast runs out
+    const unblockRow = (row: ComingUpRow) => {
+        if (!row.run) return
+        const run = row.run
+        const house = row.house
         const nights = nightsOf(run)
-        const putBack = () => {
-            if (houseRef.current !== house) return
-            setBlockedDates((prev) => new Set([...Array.from(prev), ...nights]))
-        }
-        setLeaving(run.start)
+        const key = `${house}:${run.start}`
+        setLeaving(key)
         setTimeout(() => {
             setLeaving(null)
-            setBlockedDates((prev) => new Set(Array.from(prev).filter((d) => !nights.includes(d))))
-            setSelectedDates((prev) => new Set(Array.from(prev).filter((d) => !nights.includes(d))))
-            undoable({
-                title: `Unblocked ${nights.length} night${nights.length === 1 ? "" : "s"}`,
-                description: `${format(dayOf(run.start), "EEE d MMM")}${run.days > 1 ? ` → ${format(dayOf(run.end), "EEE d MMM")}` : ""} · ${houseName}`,
-                undo: putBack,
-                send: () => {
-                    fetch("/api/blocked-dates", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ house, dates: nights, action: "unblock" }),
-                        keepalive: true,
-                    })
-                        .then((res) => (res.ok ? res.json() : Promise.reject(new Error("Request failed"))))
-                        .then((data) => {
-                            if (houseRef.current === house) setBlockedDates(new Set(data.dates || []))
-                        })
-                        .catch(() => {
-                            putBack()
-                            toast.error("Couldn't unblock the nights", { description: "They are still blocked. Try again." })
-                        })
+            unblockWithUndo({
+                house,
+                nights,
+                title: `Unblocked ${plural(nights.length, "night")}`,
+                description: `${format(parseISO(run.start), "EEE d MMM")}${run.days > 1 ? ` → ${format(parseISO(run.end), "EEE d MMM")}` : ""} · ${houseName(house)}`,
+                fetcher: fetch,
+                undoable,
+                remove: () => {
+                    setData((prev) => ({ ...prev, [house]: { ...prev[house], blocked: (prev[house]?.blocked ?? []).filter((d) => !nights.includes(d)) } }))
+                    setPicked((prev) => new Set(Array.from(prev).filter((d) => !nights.includes(d))))
                 },
+                putBack: () =>
+                    setData((prev) => ({ ...prev, [house]: { ...prev[house], blocked: Array.from(new Set([...(prev[house]?.blocked ?? []), ...nights])) } })),
+                apply: (dates) => setHouse(house, { blocked: dates }),
+                failed: () => toast.error("Couldn't unblock the nights", { description: "They are still blocked. Try again." }),
             })
         }, 300)
     }
 
+    // --- Bookings in the modal ---
+
+    const bookingOf = (stay: CalendarStay | null) => (stay && stay.kind === "website" ? bookings.find((b) => b.id === stay.id) ?? null : null)
+    const openBooking = (id: string, changeDates = false) => {
+        setModalBooking(id)
+        const booking = bookings.find((b) => b.id === id)
+        if (changeDates && booking && actions.editingDates !== id) actions.openDatesForm(booking)
+    }
+    const closeBooking = () => {
+        setModalBooking(null)
+        actions.setEditingDates(null)
+        actions.setConfirmDelete(null)
+        actions.setRejectingBooking(null)
+        actions.setConfirmingBooking(null)
+    }
+    const modal = modalBooking ? bookings.find((b) => b.id === modalBooking) ?? null : null
+
+    const copy = (house: string) => {
+        navigator.clipboard.writeText(exportUrl(origin, house))
+        setCopied(house)
+        setTimeout(() => setCopied((c) => (c === house ? null : c)), 2000)
+    }
+
+    const rows = comingUp({ stays, blocked: blockedOf, houses: shown, today: todayKey })
+    const shownEvents = shown.flatMap((h) => (data[h]?.airbnb?.events ?? []).map((e) => ({ house: h, ...e })))
+    const latestRead = shown
+        .map((h) => ({ h, at: data[h]?.reads?.[0]?.at }))
+        .filter((r): r is { h: string; at: string } => !!r.at)
+        .sort((a, b) => (a.at < b.at ? 1 : -1))[0]
+
     return (
         // zoom scales the whole page down a notch on every screen size
-        <div className="[zoom:0.88] px-4 pt-7 sm:pt-12 pb-14 max-w-[1120px] mx-auto flex flex-col gap-6 sm:gap-7">
-            <h1 {...rise(0)} className="m-rise text-[28px] sm:text-[34px] leading-tight font-bold tracking-[-0.02em] text-foreground">Calendar</h1>
-
-            {/* House Selector */}
-            <div {...rise(1)} className="m-rise self-start max-w-full">
-                <SegmentedControl
-                    className="max-w-full"
-                    itemClassName="px-[22px]"
-                    options={houses.map((h) => ({ id: h.slug, label: h.name }))}
-                    value={selectedHouse}
-                    onChange={setSelectedHouse}
-                />
+        <div className="[zoom:0.88] px-4 pt-7 sm:pt-12 pb-14 max-w-[1360px] mx-auto flex flex-col gap-6">
+            <div {...rise(0)} className="m-rise flex flex-wrap items-end justify-between gap-4">
+                <div className="flex flex-col gap-1">
+                    <h1 className="text-[28px] sm:text-[34px] leading-tight font-bold tracking-[-0.02em] text-foreground">Calendar</h1>
+                    <p className="text-[15px] text-muted-foreground">Website bookings, Airbnb reservations and blocked nights in one place</p>
+                </div>
+                <div className="max-w-full overflow-x-auto rounded-full">
+                    <SegmentedControl
+                        className="w-max"
+                        itemClassName="px-4 sm:px-[18px] whitespace-nowrap"
+                        options={[{ id: BOTH, label: houses.length === 2 ? "Both houses" : "All houses" }, ...houses.map((h) => ({ id: h.slug, label: h.name }))]}
+                        value={view}
+                        onChange={pickView}
+                    />
+                </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-start">
-                <div {...rise(2)} className="m-rise min-w-0 lg:col-span-3 flex flex-col gap-6">
-                    {/* Calendar Card */}
-                    <section aria-label={`${selectedHouseData?.name} calendar`} className="m-card rounded-[20px] border border-border bg-card p-4 sm:p-6 flex flex-col gap-4">
-                        {/* Month Navigation */}
-                        <div className="flex items-center justify-between">
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setMonthDir("prev")
-                                    setCurrentMonth(subMonths(currentMonth, 1))
-                                }}
-                                aria-label="Previous month"
-                                className={ARROW_BUTTON}
-                            >
+            <div className="flex flex-wrap gap-6 items-start">
+                <div {...rise(1)} className="m-rise flex-[999_1_640px] min-w-0 flex flex-col gap-6">
+                    {/* The month */}
+                    <section aria-label="Month calendar" className={`${CARD} p-3.5 sm:px-6 sm:py-5 flex flex-col gap-3`}>
+                        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                            <h2 className="text-2xl sm:text-[34px] font-extrabold tracking-[-0.03em] text-foreground mr-1">{format(parseISO(`${month}-01`), "MMMM yyyy")}</h2>
+                            <button type="button" onClick={() => goMonth(-1)} aria-label="Previous month" className={ROUND_ARROW}>
                                 <ChevronLeft className="h-4 w-4" />
                             </button>
-                            <h2 className="text-xl font-bold tracking-[-0.02em] text-foreground">{format(currentMonth, "MMMM yyyy")}</h2>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setMonthDir("next")
-                                    setCurrentMonth(addMonths(currentMonth, 1))
-                                }}
-                                aria-label="Next month"
-                                className={ARROW_BUTTON}
-                            >
+                            <button type="button" onClick={() => goMonth(1)} aria-label="Next month" className={ROUND_ARROW}>
                                 <ChevronRight className="h-4 w-4" />
                             </button>
+                            {month !== todayKey.slice(0, 7) && (
+                                <button type="button" onClick={() => setMonth(todayKey.slice(0, 7))} className={TEXT_LINK}>
+                                    Today
+                                </button>
+                            )}
+                            <span className="flex-1 min-w-[180px] text-sm text-muted-foreground">{loading ? "" : takenText}</span>
+                            <div className="flex gap-1 p-1 rounded-full bg-muted" role="group" aria-label="What clicking does">
+                                {(["stays", "block"] as Mode[]).map((m) => {
+                                    const on = (blockMode ? "block" : "stays") === m
+                                    const off = m === "block" && both
+                                    return (
+                                        <button
+                                            key={m}
+                                            type="button"
+                                            onClick={() => {
+                                                setMode(m)
+                                                setMessage(null)
+                                            }}
+                                            disabled={off}
+                                            aria-pressed={on}
+                                            title={off ? "Pick House 23 or House 22 to block dates" : undefined}
+                                            className={`min-h-10 px-4 rounded-full text-sm font-semibold ${on ? "bg-card shadow-[0_1px_3px_rgba(0,0,0,0.18)] text-foreground" : off ? "text-[#8A8A8A] cursor-not-allowed" : "text-foreground"}`}
+                                        >
+                                            {m === "stays" ? "Stays" : "Block dates"}
+                                        </button>
+                                    )
+                                })}
+                            </div>
                         </div>
 
+                        {upcomingClashes.map((c) => (
+                            <button
+                                key={`${c.first.id}|${c.second.id}`}
+                                type="button"
+                                onClick={() => showStay(c.second.status === "pending" ? c.second : c.first.status === "pending" ? c.first : c.second)}
+                                className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border border-[#F3C4BE] bg-[#FFF0EE] text-left text-sm font-semibold text-[#A1261A]"
+                            >
+                                <TriangleAlert aria-hidden="true" className="h-[18px] w-[18px] shrink-0" />
+                                <span className="flex-1">
+                                    {houseName(c.house)} is double-booked: {nameOf(c.first)} and {nameOf(c.second)} overlap by {plural(c.nights, "night")} ({dayLabel(c.from)} – {dayLabel(c.to)})
+                                </span>
+                                <span className="underline">Review</span>
+                            </button>
+                        ))}
+
                         {loading ? (
-                            <div className="grid grid-cols-7 gap-1 sm:gap-1.5" aria-label="Loading the calendar">
+                            <div className="grid grid-cols-7 gap-1.5" aria-label="Loading the calendar">
                                 {Array.from({ length: 35 }, (_, i) => (
-                                    <Skeleton key={i} className="h-12 sm:h-[60px] rounded-xl" />
+                                    <Skeleton key={i} className="h-[100px] rounded-[14px]" />
                                 ))}
                             </div>
                         ) : (
-                            <div key={format(currentMonth, "yyyy-MM")} className={`flex flex-col gap-2 ${monthDir === "next" ? "m-in-next" : "m-in-prev"}`}>
-                                {/* Weekday Headers */}
-                                <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
-                                    {weekDays.map((day) => (
-                                        <div key={day} className="text-center text-xs font-semibold text-muted-foreground py-1">
-                                            {day}
-                                        </div>
-                                    ))}
-                                </div>
-
-                                {/* Days Grid */}
-                                <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
-                                    {calendarDays.map((day) => {
-                                        const dateStr = format(day, "yyyy-MM-dd")
-                                        const isCurrentMonth = isSameMonth(day, currentMonth)
-                                        const isToday = isSameDay(day, today)
-                                        const isPast = isBefore(day, today)
-                                        const isBlocked = blockedDates.has(dateStr)
-                                        const isAirbnb = airbnbDates.has(dateStr)
-                                        const isSelected = selectedDates.has(dateStr)
-                                        const isOpen = isCurrentMonth && !isPast && !isAirbnb
-
-                                        return (
-                                            <button
-                                                key={dateStr}
-                                                type="button"
-                                                onClick={() => toggleDate(dateStr, day)}
-                                                disabled={!isCurrentMonth || isPast || isAirbnb}
-                                                aria-pressed={isOpen ? isSelected : undefined}
-                                                title={isAirbnb ? "Booked on Airbnb" : isBlocked ? "Manually blocked" : undefined}
-                                                className={`
-                        h-12 sm:h-[60px] flex items-center justify-center text-[15px] rounded-xl border transition-colors
-                        ${!isCurrentMonth ? "invisible" : ""}
-                        ${isPast && isCurrentMonth ? "border-transparent text-[#8A8A8A] cursor-not-allowed" : ""}
-                        ${isAirbnb && isCurrentMonth && !isPast ? "border-primary bg-[#F6D5D2] text-[#7A2A25] font-bold cursor-not-allowed" : ""}
-                        ${isOpen && !isBlocked && !isSelected ? "border-[#DDDDDD] bg-card text-foreground font-semibold hover:bg-[#F7F7F7] cursor-pointer" : ""}
-                        ${isOpen && isBlocked && !isSelected ? "border-foreground bg-foreground text-background font-bold" : ""}
-                        ${isOpen && isSelected && isBlocked ? "border-foreground bg-foreground text-background font-bold ring-2 ring-primary ring-offset-2 ring-offset-background" : ""}
-                        ${isOpen && isSelected && !isBlocked ? "border-foreground bg-card text-foreground font-bold ring-1 ring-foreground" : ""}
-                        ${isToday && !isSelected && !isBlocked && !isAirbnb ? "underline underline-offset-4" : ""}
-                      `}
-                                            >
-                                                {isCurrentMonth && format(day, "d")}
-                                            </button>
-                                        )
-                                    })}
-                                </div>
+                            <div key={month} className={monthDir === "next" ? "m-in-next" : "m-in-prev"}>
+                                <CalendarMonth
+                                    month={month}
+                                    weeks={weeks}
+                                    today={todayKey}
+                                    stays={stays}
+                                    lanes={lanes}
+                                    houseOrder={HOUSES}
+                                    both={both}
+                                    shortName={shortName}
+                                    blockMode={blockMode}
+                                    selectedId={selected?.id ?? null}
+                                    clashing={clashing}
+                                    cell={cell}
+                                    onPickStay={(s) => setSelectedId(s.id)}
+                                    onPickNight={togglePick}
+                                />
                             </div>
                         )}
 
-                        {/* Legend */}
-                        <div className="flex flex-wrap gap-x-5 gap-y-2 text-[13px] text-muted-foreground">
-                            <div className="flex items-center gap-2">
-                                <div className="w-3.5 h-3.5 rounded bg-foreground" />
-                                <span>Manually blocked</span>
-                            </div>
-                            <div className="flex items-center gap-2">
-                                <div className="w-3.5 h-3.5 rounded bg-[#F6D5D2] border border-primary" />
-                                <span>Booked on Airbnb</span>
-                            </div>
-                            <div className="flex items-center gap-2">
-                                <div className="w-3.5 h-3.5 rounded border-2 border-foreground" />
-                                <span>Selected to block</span>
-                            </div>
-                            <div className="flex items-center gap-2">
-                                <div className="w-3.5 h-3.5 rounded bg-foreground ring-2 ring-primary ring-offset-1 ring-offset-background" />
-                                <span>Selected to unblock</span>
-                            </div>
-                        </div>
+                        <Legend both={both} />
 
-                        {/* Action Bar */}
-                        <div className="pt-4 border-t border-[#EBEBEB] flex flex-col gap-3">
+                        <div className="border-t border-[#EBEBEB] pt-3.5 flex flex-col gap-3">
+                            {blockMode && (
+                                <>
+                                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                                        <span className="mr-auto text-[15px] font-semibold text-foreground">
+                                            {picked.size > 0 ? `${plural(picked.size, "night")} selected` : "Click open nights to block them, or blocked nights to unblock them"}
+                                        </span>
+                                        <button type="button" onClick={selectAllBlocked} className={TEXT_LINK}>
+                                            Select all blocked
+                                        </button>
+                                        {picked.size > 0 && (
+                                            <button type="button" onClick={() => setPicked(new Set())} className={TEXT_LINK}>
+                                                Clear selection
+                                            </button>
+                                        )}
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-2.5">
+                                        <button
+                                            type="button"
+                                            onClick={() => sendBlocked(toBlock, "block")}
+                                            disabled={toBlock.length === 0 || saving}
+                                            className="min-h-12 rounded-xl bg-[#B8473F] text-white text-[15px] font-bold flex items-center justify-center gap-2 hover:bg-[#A33E37] disabled:opacity-45 disabled:hover:bg-[#B8473F]"
+                                        >
+                                            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Lock className="h-4 w-4" />}
+                                            Block {plural(toBlock.length, "night")}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => sendBlocked(toUnblock, "unblock")}
+                                            disabled={toUnblock.length === 0 || saving}
+                                            className="min-h-12 rounded-xl border border-[#B0B0B0] bg-card text-foreground text-[15px] font-semibold flex items-center justify-center gap-2 hover:bg-[#F7F7F7] disabled:opacity-45 disabled:hover:bg-card"
+                                        >
+                                            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Unlock className="h-4 w-4" />}
+                                            Unblock {plural(toUnblock.length, "night")}
+                                        </button>
+                                    </div>
+                                </>
+                            )}
+                            {!blockMode && (
+                                <p className="text-sm text-muted-foreground">
+                                    {both ? "Click a stay to see it. To block dates, pick House 23 or House 22." : "Click a stay to see it, or switch to Block dates to close nights."}
+                                </p>
+                            )}
                             {message && (
                                 <div
                                     role="status"
-                                    className={`px-4 py-2.5 rounded-xl text-sm font-semibold ${message.type === "success"
-                                        ? "bg-[#DCFCE7] text-[#166534]"
-                                        : "bg-[#FEE2E2] text-[#991B1B]"
-                                        }`}
+                                    className={`px-4 py-2.5 rounded-xl text-sm font-semibold ${message.type === "success" ? "bg-[#E6F4EA] text-[#1D6B36]" : "bg-[#FEE2E2] text-[#991B1B]"}`}
                                 >
                                     {message.text}
                                 </div>
                             )}
-
-                            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                                <div className="text-[15px] font-semibold text-foreground mr-auto">
-                                    {selectedDates.size > 0
-                                        ? `${selectedDates.size} date${selectedDates.size > 1 ? "s" : ""} selected`
-                                        : "Click dates to select them"}
-                                </div>
-
-                                <button type="button" onClick={selectAllBlockedInMonth} className={TEXT_LINK}>
-                                    Select all blocked
-                                </button>
-
-                                {selectedDates.size > 0 && (
-                                    <button type="button" onClick={clearSelection} className={TEXT_LINK}>
-                                        Clear selection
-                                    </button>
-                                )}
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-2">
-                                <button
-                                    type="button"
-                                    onClick={handleBlockDates}
-                                    disabled={selectedDates.size === 0 || saving}
-                                    className="min-h-12 rounded-xl bg-primary text-primary-foreground text-[15px] font-bold flex items-center justify-center gap-2 hover:bg-primary/90 transition-colors disabled:opacity-45 disabled:hover:bg-primary"
-                                >
-                                    {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Lock className="h-4 w-4" />}
-                                    Block dates
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={handleUnblockDates}
-                                    disabled={selectedDates.size === 0 || saving}
-                                    className="min-h-12 rounded-xl border border-[#B0B0B0] bg-card text-foreground text-[15px] font-semibold flex items-center justify-center gap-2 hover:bg-[#F7F7F7] transition-colors disabled:opacity-45 disabled:hover:bg-card"
-                                >
-                                    {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Unlock className="h-4 w-4" />}
-                                    Unblock dates
-                                </button>
-                            </div>
                         </div>
                     </section>
 
-                    {/* Blocked nights from today on */}
-                    {!loading && (
-                        <BlockedTimeline
-                            houseName={selectedHouseData?.name ?? selectedHouse}
-                            runs={runs}
-                            today={todayKey}
-                            bookingName={bookingName}
-                            leaving={leaving}
-                            onUnblock={unblockRun}
-                        />
-                    )}
+                    {!loading && <ComingUp rows={rows} both={both} view={view} today={todayKey} leaving={leaving} onShow={showStay} onOpen={(id) => openBooking(id)} onUnblock={unblockRow} />}
                 </div>
 
-                {/* Airbnb Sync Section */}
-                <section aria-labelledby="airbnb-sync" {...rise(3)} className="m-rise m-card min-w-0 lg:col-span-2 rounded-[20px] border border-border bg-card p-5 sm:p-6 flex flex-col gap-5">
-                    <div className="flex flex-col gap-2">
-                        <div className="flex items-center justify-between gap-3">
-                            <h3 id="airbnb-sync" className="text-[17px] font-bold tracking-[-0.01em] text-foreground">
-                                Airbnb Calendar Sync
+                <div {...rise(2)} className="m-rise flex-[1_1_340px] min-w-0 flex flex-col gap-6">
+                    <StayPanel
+                        stay={selected}
+                        booking={bookingOf(selected)}
+                        stays={allStays}
+                        both={both}
+                        today={todayKey}
+                        clash={selected ? clashes.find((c) => c.first.id === selected.id || c.second.id === selected.id) ?? null : null}
+                        onOpen={(change) => selected && openBooking(selected.id, change)}
+                    />
+
+                    <section aria-labelledby="airbnb-sync" className={`${CARD} p-5 sm:p-[22px] flex flex-col gap-4`}>
+                        <div className="flex items-center gap-3">
+                            <h3 id="airbnb-sync" className="flex-1 text-lg font-bold text-foreground">
+                                Airbnb calendar sync
                             </h3>
                             <button
                                 type="button"
-                                onClick={handleSyncAirbnb}
+                                onClick={() => setSettingsOpen(true)}
+                                aria-label="Airbnb sync settings"
+                                className="shrink-0 w-11 h-11 rounded-full border border-[#DDDDDD] bg-card flex items-center justify-center hover:bg-[#F7F7F7]"
+                            >
+                                <Settings className="h-5 w-5" />
+                            </button>
+                        </div>
+                        <p className="text-[13px] leading-relaxed text-muted-foreground">Airbnb reservations are imported and shown with a house mark on the calendar. Press Sync now to refresh.</p>
+                        <div className="flex items-center gap-3">
+                            <span className="flex-1 text-[13px] text-muted-foreground">{lastSynced ? `Last synced ${format(lastSynced, "HH:mm:ss")}` : "Not synced yet"}</span>
+                            <button
+                                type="button"
+                                onClick={handleSync}
                                 disabled={syncing}
                                 className="shrink-0 min-h-11 px-4 rounded-full border border-foreground bg-card text-sm font-semibold text-foreground flex items-center gap-2 hover:bg-[#F7F7F7] disabled:opacity-45"
                             >
@@ -506,80 +499,414 @@ export default function AdminCalendarPage() {
                                 {syncing ? "Syncing..." : "Sync now"}
                             </button>
                         </div>
-                        <p className="text-sm text-muted-foreground">
-                            Airbnb bookings are imported automatically and shown in red on the calendar. Press Sync now to refresh.
-                            {lastSynced && <span className="block mt-1 text-[13px]">Last synced {format(lastSynced, "HH:mm:ss")}</span>}
-                        </p>
-                    </div>
-
-                    {/* iCal Export URL */}
-                    <div className="pt-5 border-t border-[#EBEBEB] flex flex-col gap-2">
-                        <h4 className="text-[13px] font-semibold text-muted-foreground">Export to Airbnb</h4>
-                        <p className="text-[13px] text-muted-foreground">
-                            Copy this URL and paste it into Airbnb → Your Listing → Availability → Calendar → Import calendar. Airbnb
-                            will periodically fetch your blocked dates.
-                        </p>
-                        <div className="px-3.5 py-3 bg-[#F7F7F7] rounded-xl text-[13px] font-mono text-foreground [overflow-wrap:anywhere]">
-                            {icalExportUrl || "Loading..."}
-                        </div>
-                        <button
-                            type="button"
-                            onClick={copyIcalUrl}
-                            className="self-start min-h-11 px-4 rounded-full border border-[#B0B0B0] bg-card text-sm font-semibold text-foreground flex items-center gap-2 hover:bg-[#F7F7F7]"
-                        >
-                            {copied ? (
-                                <>
-                                    <Check className="h-3.5 w-3.5" />
-                                    Copied
-                                </>
-                            ) : (
-                                <>
-                                    <Copy className="h-3.5 w-3.5" />
-                                    Copy URL
-                                </>
-                            )}
+                        <button type="button" onClick={() => setSettingsOpen(true)} className="flex items-center gap-2.5 px-3.5 py-3 rounded-2xl bg-[#F7F7F7] text-left hover:bg-[#F0F0F0]">
+                            <span className="flex-1 flex flex-col gap-0.5">
+                                <span className="text-sm font-semibold text-foreground">Export links and read history</span>
+                                <span className="text-xs text-muted-foreground">
+                                    {latestRead ? `${both ? `${houseName(latestRead.h)} last read` : "Last read"} ${format(new Date(latestRead.at), "EEE d MMM, HH:mm")}` : "Not read yet"}
+                                </span>
+                            </span>
+                            <ChevronRight aria-hidden="true" className="h-4 w-4" />
                         </button>
-                    </div>
-
-                    {feedReads && (
-                        <div className="pt-5 border-t border-[#EBEBEB] flex flex-col gap-2 text-[13px] text-muted-foreground">
-                            {feedReads.length === 0 ? (
-                                <p>
-                                    Nothing has read this calendar yet. If Airbnb has not read it within a few hours, the import on
-                                    Airbnb is missing or uses a different URL.
-                                </p>
-                            ) : (
-                                <>
-                                    <h4 className="font-semibold">Last read by</h4>
-                                    <ul className="flex flex-col gap-1">
-                                        {feedReads.map((read) => (
-                                            <li key={read.at} className="truncate">
-                                                <span className="font-semibold text-foreground">{format(new Date(read.at), "EEE d MMM, HH:mm")}</span> ·{" "}
-                                                {read.userAgent}
-                                            </li>
-                                        ))}
-                                    </ul>
-                                </>
-                            )}
-                        </div>
-                    )}
-
-                    {/* Airbnb Bookings */}
-                    {airbnbEvents.length > 0 && (
-                        <div className="pt-5 border-t border-[#EBEBEB] flex flex-col gap-2">
-                            <h4 className="text-[13px] font-semibold text-muted-foreground">Airbnb bookings ({airbnbEvents.length})</h4>
-                            {airbnbEvents.map((event, idx) => (
-                                <div key={idx} className="px-4 py-3 rounded-xl bg-[#F7F7F7] flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
-                                    <span className="text-[15px] font-semibold text-foreground">
-                                        {format(dayOf(event.start), "MMM d")} → {format(dayOf(event.end), "MMM d, yyyy")}
-                                    </span>
-                                    <span className="text-[13px] text-muted-foreground">{event.summary}</span>
-                                </div>
-                            ))}
-                        </div>
-                    )}
-                </section>
+                        {shownEvents.length > 0 && (
+                            <div className="border-t border-[#EBEBEB] pt-3.5 flex flex-col gap-2">
+                                <h4 className="text-[13px] font-bold text-muted-foreground">Imported from Airbnb ({shownEvents.length})</h4>
+                                {shownEvents.map((event, idx) => (
+                                    <div key={idx} className="px-3.5 py-2.5 rounded-xl bg-[#F7F7F7] flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+                                        <span className="text-sm font-semibold text-foreground">
+                                            {format(parseISO(event.start), "MMM d")} → {format(parseISO(event.end), "MMM d, yyyy")}
+                                        </span>
+                                        <span className="text-[13px] text-muted-foreground">
+                                            {both ? `${houseName(event.house)} · ` : ""}
+                                            {event.summary}
+                                        </span>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </section>
+                </div>
             </div>
+
+            <AdminModal
+                open={settingsOpen}
+                onClose={() => setSettingsOpen(false)}
+                labelledBy="sync-settings"
+                title="Airbnb sync settings"
+                footer={
+                    <button type="button" onClick={() => setSettingsOpen(false)} className="min-h-12 px-7 rounded-xl bg-foreground text-background text-[15px] font-bold hover:bg-foreground/85">
+                        Done
+                    </button>
+                }
+            >
+                <div className="px-5 sm:px-6 py-5 flex flex-col gap-5">
+                    <div className="flex flex-col gap-3">
+                        <h3 className="text-lg font-bold text-foreground">Export to Airbnb</h3>
+                        <p className="text-sm leading-relaxed text-muted-foreground">
+                            Copy a house’s link and paste it into Airbnb → Your Listing → Availability → Calendar → Import calendar. Airbnb will periodically fetch your blocked dates.
+                        </p>
+                        {HOUSES.map((h) => (
+                            <div key={h} className="flex flex-col gap-2 px-4 py-3.5 rounded-2xl bg-[#F7F7F7]">
+                                <div className="flex items-center gap-2">
+                                    <span aria-hidden="true" className="w-2.5 h-2.5 rounded-full" style={{ background: colorOf(h) }} />
+                                    <span className="flex-1 text-[15px] font-bold text-foreground">{houseName(h)}</span>
+                                    <button type="button" onClick={() => copy(h)} disabled={!origin} aria-label={`Copy ${houseName(h)}’s link`} className={`${PILL_OUTLINE} flex items-center gap-2`}>
+                                        {copied === h ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                                        {copied === h ? "Copied" : "Copy"}
+                                    </button>
+                                </div>
+                                <span className="text-[13px] font-mono text-[#484848] [overflow-wrap:anywhere]">{origin ? exportUrl(origin, h) : "Loading..."}</span>
+                            </div>
+                        ))}
+                    </div>
+                    <div className="border-t border-[#EBEBEB] pt-4 flex flex-col gap-3">
+                        <h3 className="text-lg font-bold text-foreground">Last read by</h3>
+                        {HOUSES.map((h) => {
+                            const reads = data[h]?.reads
+                            if (!reads) return null
+                            return (
+                                <div key={h} className="flex flex-col gap-1 text-[13px] text-muted-foreground">
+                                    <span className="font-bold text-foreground">{houseName(h)}</span>
+                                    {reads.length === 0 ? (
+                                        <p className="font-semibold text-[#A1261A]">
+                                            Nothing has read this calendar yet. If Airbnb has not read it within a few hours, the import on Airbnb is missing or uses a different URL.
+                                        </p>
+                                    ) : (
+                                        <ul className="flex flex-col gap-1">
+                                            {reads.map((read) => (
+                                                <li key={read.at} className="truncate">
+                                                    <span className="font-semibold text-foreground">{format(new Date(read.at), "EEE d MMM, HH:mm")}</span> · {read.userAgent}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    )}
+                                </div>
+                            )
+                        })}
+                    </div>
+                </div>
+            </AdminModal>
+
+            <AdminModal
+                open={!!modal}
+                onClose={closeBooking}
+                labelledBy="booking-modal"
+                width="max-w-[820px]"
+                title={modal ? `${modal.guestName} · ${dayLabel(modal.checkIn)} → ${dayLabel(modal.checkOut)}` : ""}
+                footer={
+                    <button type="button" onClick={closeBooking} className="min-h-12 px-7 rounded-xl bg-foreground text-background text-[15px] font-bold hover:bg-foreground/85">
+                        Done
+                    </button>
+                }
+            >
+                {modal && (
+                    <div className="pt-4">
+                        <p className="px-4 sm:px-5 pb-3 text-sm text-muted-foreground">
+                            {modal.houseName} · {plural(modal.nights, "night")}
+                        </p>
+                        <BookingDetails booking={modal} actions={actions} />
+                    </div>
+                )}
+            </AdminModal>
         </div>
+    )
+}
+
+const nameOf = (s: CalendarStay) => (s.kind === "website" ? s.guestName ?? "a guest" : s.kind === "reserved" ? "an Airbnb guest" : "Airbnb")
+
+function Legend({ both }: { both: boolean }) {
+    const swatch = "w-[26px] h-3 rounded-md"
+    return (
+        <div className="flex flex-wrap gap-x-[18px] gap-y-2 pt-0.5 text-[13px] text-muted-foreground">
+            {both ? (
+                HOUSES.map((h) => (
+                    <span key={h} className="flex items-center gap-2">
+                        <span className={swatch} style={{ background: colorOf(h) }} />
+                        {houseName(h)}
+                    </span>
+                ))
+            ) : (
+                <span className="flex items-center gap-2">
+                    <span className={swatch} style={{ background: "#222222" }} />
+                    Confirmed stay
+                </span>
+            )}
+            <span className="flex items-center gap-2">
+                <span className="w-[22px] h-2 rounded-md border-2 border-dashed border-[#6A6A6A]" />
+                Pending
+            </span>
+            <span className="flex items-center gap-1.5">
+                <Home aria-hidden="true" className="h-3.5 w-3.5 text-[#484848]" strokeWidth={2.6} />
+                Booked on Airbnb
+            </span>
+            <span className="flex items-center gap-2">
+                <span className={swatch} style={{ background: "#6A6A6A" }} />
+                Closed on Airbnb
+            </span>
+            <span className="flex items-center gap-2">
+                <span className="w-[18px] h-3.5 rounded border border-[#DDDDDD]" style={{ background: "repeating-linear-gradient(135deg, #E6E6E6 0 4px, #FFFFFF 4px 8px)" }} />
+                Blocked by hand
+            </span>
+            <span className="flex items-center gap-2">
+                <span className="w-[18px] h-3.5 rounded border border-[#F3C4BE] bg-[#FFF0EE]" />
+                Double-booked night
+            </span>
+            <span className="flex items-center gap-2">
+                <span className="w-3 h-3 rounded-full bg-[#B8473F]" />
+                Today
+            </span>
+        </div>
+    )
+}
+
+function ComingUp({
+    rows,
+    both,
+    view,
+    today,
+    leaving,
+    onShow,
+    onOpen,
+    onUnblock,
+}: {
+    rows: ComingUpRow[]
+    both: boolean
+    view: string
+    today: string
+    leaving: string | null
+    onShow: (stay: CalendarStay) => void
+    onOpen: (id: string) => void
+    onUnblock: (row: ComingUpRow) => void
+}) {
+    const stayCount = rows.filter((r) => r.kind === "stay").length
+    const blockedCount = rows.length - stayCount
+    const title = both ? "Coming up" : `Coming up at ${houseName(view)}`
+    if (rows.length === 0) {
+        return (
+            <section aria-label={title} className={`${CARD} m-rise px-5 sm:px-6 py-5 flex items-center gap-4`}>
+                <div aria-hidden="true" className="w-11 h-11 shrink-0 rounded-full bg-[#F7F7F7] flex items-center justify-center">
+                    <Lock className="h-[18px] w-[18px] text-muted-foreground" />
+                </div>
+                <div className="flex flex-col gap-0.5">
+                    <span className="text-[15px] font-bold text-foreground">Nothing coming up</span>
+                    <span className="text-[13px] text-muted-foreground">No stays or blocked nights from today on. Every night is open to guests.</span>
+                </div>
+            </section>
+        )
+    }
+    return (
+        <section aria-labelledby="coming-up" className={`${CARD} overflow-hidden`}>
+            <div className="px-5 sm:px-6 pt-[18px] pb-3.5 flex flex-wrap items-end justify-between gap-2 border-b border-[#EBEBEB]">
+                <div className="flex flex-col gap-0.5">
+                    <h3 id="coming-up" className="text-lg font-bold text-foreground">
+                        {title}
+                    </h3>
+                    <span className="text-[13px] text-muted-foreground">From today on · stays, Airbnb reservations and nights you blocked</span>
+                </div>
+                <span className="text-[13px] font-semibold text-muted-foreground tabular-nums">
+                    {plural(stayCount, "stay")} · {blockedCount === 1 ? "1 blocked stretch" : `${blockedCount} blocked stretches`}
+                </span>
+            </div>
+            <ul className="py-1.5">
+                {rows.map((row, i) => {
+                    const key = `${row.house}:${row.run ? row.run.start : row.stay?.id}`
+                    const s = row.stay
+                    const where = both ? `${houseName(row.house)} · ` : ""
+                    const length = row.now && s && s.checkIn < today ? `${plural(row.nights, "night")} left` : plural(row.nights, "night")
+                    let sub = ""
+                    if (s?.kind === "website") sub = `${where}Booked by ${s.guestName}${s.guests && s.guests > 1 ? ` + ${s.guests - 1}` : ""} · website · ${length}`
+                    else if (s?.kind === "reserved") sub = `${where}Booked on Airbnb · name not shared · ${length}`
+                    else if (s?.kind === "closed") sub = `${where}Closed on Airbnb · ${length}`
+                    else if (row.run) sub = `${where}Blocked by hand · ${plural(row.run.days, "night")}${row.run.startedOn ? ` · started ${format(parseISO(row.run.startedOn), "EEE d MMM")}` : ""}`
+                    const run = row.run
+                    const title = s
+                        ? `${dayLabel(s.checkIn)} → ${dayLabel(s.checkOut)}`
+                        : run && run.start === run.end
+                          ? run.startedOn ? "Today" : fullDay(run.start)
+                          : run
+                            ? `${run.startedOn ? "Today" : dayLabel(run.start)} → ${dayLabel(run.end)}`
+                            : fullDay(row.start)
+                    const chipBg = row.now ? (both ? colorOf(row.house) : "#222222") : "#F2F2F2"
+                    return (
+                        <li
+                            key={key}
+                            className={`m-row px-4 sm:px-6 py-2.5 flex items-center gap-3 sm:gap-3.5 ${leaving === key ? "m-fold-away" : "m-rise"}`}
+                            style={{ animationDelay: leaving === key ? undefined : `${Math.min(i, 10) * 45}ms` }}
+                        >
+                            <span aria-hidden="true" className="w-12 h-12 shrink-0 rounded-xl flex flex-col items-center justify-center leading-none" style={{ background: chipBg, color: row.now ? "#FFFFFF" : "#222222" }}>
+                                <span className="text-[17px] font-bold">{format(parseISO(row.start), "d")}</span>
+                                <span className="mt-1 text-[10px] font-bold uppercase">{format(parseISO(row.start), "MMM")}</span>
+                            </span>
+                            <span className="min-w-0 flex-1 flex flex-col gap-0.5">
+                                <span className="text-[15px] font-semibold text-foreground">{title}</span>
+                                <span className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{sub}</span>
+                            </span>
+                            <span className={`hidden sm:inline shrink-0 px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap ${row.now ? "bg-foreground text-background" : "bg-[#F2F2F2] text-[#484848]"}`}>
+                                {whenText(row.start, today)}
+                            </span>
+                            {s?.kind === "website" ? (
+                                <button type="button" onClick={() => onOpen(s.id)} className={`${PILL_OUTLINE} shrink-0 sm:min-w-[116px]`}>
+                                    View booking
+                                </button>
+                            ) : s ? (
+                                <button type="button" onClick={() => onShow(s)} className={`${PILL_OUTLINE} shrink-0 sm:min-w-[116px]`}>
+                                    Show stay
+                                </button>
+                            ) : (
+                                <button
+                                    type="button"
+                                    onClick={() => onUnblock(row)}
+                                    disabled={leaving !== null}
+                                    aria-label={`Unblock ${title}`}
+                                    className={`${PILL_OUTLINE} shrink-0 sm:min-w-[116px] flex items-center justify-center gap-1.5`}
+                                >
+                                    <Unlock className="h-3.5 w-3.5" />
+                                    Unblock
+                                </button>
+                            )}
+                        </li>
+                    )
+                })}
+            </ul>
+        </section>
+    )
+}
+
+function StayPanel({
+    stay,
+    booking,
+    stays,
+    both,
+    today,
+    clash,
+    onOpen,
+}: {
+    stay: CalendarStay | null
+    booking: Booking | null
+    stays: CalendarStay[]
+    both: boolean
+    today: string
+    clash: ReturnType<typeof doubleBookings>[number] | null
+    onOpen: (changeDates: boolean) => void
+}) {
+    if (!stay) {
+        return (
+            <section aria-label="Selected stay" className={`${CARD} p-[22px] text-center text-[15px] text-muted-foreground`}>
+                No stays to show yet. Bookings and Airbnb reservations appear here when you pick them on the calendar.
+            </section>
+        )
+    }
+    const nights = daysBetween(stay.checkIn, stay.checkOut)
+    const until = daysBetween(today, stay.checkIn)
+    const headline =
+        stay.checkIn <= today && stay.checkOut > today
+            ? stay.kind === "closed"
+                ? "Closed now"
+                : "Currently hosting"
+            : stay.checkOut <= today
+              ? `Checked out ${fullDay(stay.checkOut)}`
+              : until === 1
+                ? "Arrives tomorrow"
+                : `Arrives in ${until} days`
+    const color = stay.kind === "closed" ? "#6A6A6A" : both ? colorOf(stay.house) : "#222222"
+    const group =
+        stay.kind === "website" ? `${stay.guestName ?? "Guest"}${stay.guests && stay.guests > 1 ? ` + ${stay.guests - 1}` : ""}` : stay.kind === "reserved" ? "Airbnb guest" : "Closed on Airbnb"
+    const status =
+        stay.kind === "reserved"
+            ? { text: "Reserved on Airbnb", bg: "#F2F2F2", fg: "#222222" }
+            : stay.kind === "closed"
+              ? { text: "Not available on Airbnb", bg: "#F2F2F2", fg: "#484848" }
+              : stay.status === "pending"
+                ? { text: "Pending · doesn't block nights", bg: "#FEF3C7", fg: "#92400E" }
+                : { text: "Confirmed", bg: "#DBEAFE", fg: "#1E40AF" }
+    const prev = previousStay(stay, stays)
+    let gap = "No earlier stay in this house"
+    if (prev) {
+        const g = daysBetween(prev.checkOut, stay.checkIn)
+        const who = prev.kind === "website" ? prev.guestName ?? "a guest" : "the Airbnb stay"
+        gap = g === 0 ? `Same-day changeover after ${who}` : `${plural(g, "empty night")} after ${who}`
+    }
+    if (stay.kind !== "website") gap += ". Airbnb’s calendar link shares dates only, not the guest’s name or payout."
+    const other = clash ? (clash.first.id === stay.id ? clash.second : clash.first) : null
+    const canChange = !!booking && booking.status !== "cancelled" && stay.checkOut > today
+
+    return (
+        <section aria-label="Selected stay" className={`${CARD} p-5 sm:p-[22px] flex flex-col gap-3.5`}>
+            <div className="text-[15px] font-semibold text-center text-foreground">{headline}</div>
+            <div className="flex flex-col items-center gap-2 text-center">
+                <span className="w-[76px] h-[76px] rounded-full text-white text-3xl font-bold flex items-center justify-center" style={{ background: color }}>
+                    {stay.kind === "website" ? (stay.guestName ?? "?").trim().charAt(0).toUpperCase() : <Home aria-hidden="true" className="h-8 w-8" />}
+                </span>
+                <div className="text-2xl font-extrabold tracking-[-0.02em] leading-tight text-foreground [overflow-wrap:anywhere]">{group}</div>
+                <div className="text-[15px] leading-snug text-muted-foreground">
+                    {dayLabel(stay.checkIn)} – {dayLabel(stay.checkOut)} · {plural(nights, "night")}
+                    <br />
+                    Velstays · {houseName(stay.house)}
+                </div>
+                <span className="px-3 py-1 rounded-full text-[13px] font-semibold" style={{ background: status.bg, color: status.fg }}>
+                    {status.text}
+                </span>
+            </div>
+            {clash && other && (
+                <div className="rounded-[14px] border border-[#F3C4BE] bg-[#FFF0EE] px-3.5 py-3 flex flex-col gap-1 text-[#A1261A]">
+                    <span className="text-sm font-bold">Double-booked: {plural(clash.nights, "night")}</span>
+                    <span className="text-[13px] leading-snug">
+                        Overlaps {nameOf(other)} from {dayLabel(clash.from)} to {dayLabel(clash.to)}. Open the booking to change its dates, or reject it.
+                    </span>
+                </div>
+            )}
+            <div className="rounded-2xl shadow-[0_4px_18px_rgba(0,0,0,0.1)] p-4 flex flex-col gap-3.5">
+                <div className="flex justify-between gap-3 text-sm">
+                    <div>
+                        <div className="font-bold text-foreground">Check-in</div>
+                        <div className="text-muted-foreground">{fullDay(stay.checkIn)}</div>
+                        {stay.kind !== "closed" && <div className="text-muted-foreground">{CHECK_IN_TIME}</div>}
+                    </div>
+                    <div className="text-right">
+                        <div className="font-bold text-foreground">Checkout</div>
+                        <div className="text-muted-foreground">{fullDay(stay.checkOut)}</div>
+                        {stay.kind !== "closed" && <div className="text-muted-foreground">{CHECKOUT_TIME}</div>}
+                    </div>
+                </div>
+                {stay.kind !== "closed" && (
+                    <div className="border-t border-[#EBEBEB] pt-3 flex justify-between items-baseline gap-3">
+                        <span className="text-sm text-muted-foreground">Total</span>
+                        {booking ? (
+                            <span className="text-right">
+                                <span className="text-[17px] font-bold text-foreground">{formatRwf(booking.totalRwf)}</span>
+                                <br />
+                                <span className="text-[13px] text-muted-foreground">≈ {formatUsd(booking.total)}</span>
+                            </span>
+                        ) : stay.kind === "reserved" ? (
+                            <span className="text-[15px] font-semibold text-foreground">Paid through Airbnb</span>
+                        ) : (
+                            <span className="text-[15px] text-muted-foreground">Loading…</span>
+                        )}
+                    </div>
+                )}
+            </div>
+            <div className="text-sm leading-snug text-center text-muted-foreground">{gap}</div>
+            {stay.kind === "website" ? (
+                <div className="flex gap-2.5">
+                    <button type="button" onClick={() => onOpen(false)} disabled={!booking} className="flex-1 min-h-12 rounded-full bg-foreground text-background text-[15px] font-bold hover:bg-foreground/85 disabled:opacity-45">
+                        Open booking
+                    </button>
+                    {canChange && (
+                        <button type="button" onClick={() => onOpen(true)} className="flex-1 min-h-12 rounded-full border border-[#B0B0B0] bg-card text-[15px] font-semibold text-foreground hover:bg-[#F7F7F7]">
+                            Change dates
+                        </button>
+                    )}
+                </div>
+            ) : (
+                <a
+                    href="https://www.airbnb.com/hosting/calendar"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-12 rounded-full border border-[#B0B0B0] flex items-center justify-center text-[15px] font-semibold text-foreground no-underline hover:bg-[#F7F7F7]"
+                >
+                    Manage on Airbnb
+                </a>
+            )}
+        </section>
     )
 }

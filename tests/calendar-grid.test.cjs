@@ -1,0 +1,289 @@
+// lib/calendar-grid.ts: the admin Calendar's month grid. Guest names here are invented.
+require("./helpers/ts-loader.cjs")
+const { test } = require("node:test")
+const assert = require("node:assert/strict")
+const g = require("../lib/calendar-grid.ts")
+
+const H23 = "house-23"
+const H22 = "house-22"
+const booking = (id, house, checkIn, checkOut, status = "confirmed", guestName = "Test Guest") => ({ id, house, guestName, guests: 2, checkIn, checkOut, status })
+const build = ({ bookings = [], airbnb = {}, blocked = {}, houses = [H23, H22] } = {}) => g.buildStays({ bookings, airbnb, blocked, houses })
+const ids = (list) => list.map((s) => s.id)
+
+// --- Which stays are drawn ---
+
+test("confirmed and pending bookings are drawn, cancelled ones are not", () => {
+    const stays = build({
+        bookings: [
+            booking("A", H23, "2026-12-03", "2026-12-07"),
+            booking("B", H23, "2026-12-09", "2026-12-12", "pending"),
+            booking("C", H23, "2026-12-14", "2026-12-16", "cancelled"),
+        ],
+    })
+    assert.deepEqual(ids(stays), ["A", "B"])
+    assert.equal(stays[1].status, "pending")
+})
+
+test("only the houses asked for are drawn", () => {
+    const stays = build({ bookings: [booking("A", H23, "2026-12-03", "2026-12-07"), booking("B", H22, "2026-12-03", "2026-12-07")], houses: [H22] })
+    assert.deepEqual(ids(stays), ["B"])
+})
+
+test("a booking with no nights is not drawn", () => {
+    assert.deepEqual(ids(build({ bookings: [booking("A", H23, "2026-12-03", "2026-12-03")] })), [])
+})
+
+test("Airbnb events: Reserved is a guest, Not available is closed", () => {
+    assert.equal(g.airbnbKind("Reserved"), "reserved")
+    assert.equal(g.airbnbKind("Airbnb (Not available)"), "closed")
+    assert.equal(g.airbnbKind("Airbnb Booking"), "reserved")
+    const stays = build({ airbnb: { [H23]: [{ start: "2026-12-18", end: "2026-12-26", summary: "Reserved" }, { start: "2027-01-15", end: "2027-02-02", summary: "Airbnb (Not available)" }] } })
+    assert.deepEqual(stays.map((s) => s.kind), ["reserved", "closed"])
+    assert.equal(stays[0].guestName, null)
+})
+
+test("a Not available event on nights we blocked ourselves is hidden (our export sent back)", () => {
+    const blocked = { [H23]: ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01"] }
+    const stays = build({
+        bookings: [booking("N", H23, "2026-12-28", "2027-01-02")],
+        airbnb: { [H23]: [{ start: "2026-12-28", end: "2027-01-02", summary: "Airbnb (Not available)" }] },
+        blocked,
+    })
+    assert.deepEqual(ids(stays), ["N"])
+})
+
+test("a Not available event with any night we did not block is kept", () => {
+    const stays = build({
+        airbnb: { [H23]: [{ start: "2026-12-28", end: "2027-01-03", summary: "Airbnb (Not available)" }] },
+        blocked: { [H23]: ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01"] },
+    })
+    assert.equal(stays.length, 1)
+    assert.equal(stays[0].kind, "closed")
+})
+
+test("a Reserved event is never hidden, even on blocked nights", () => {
+    const stays = build({ airbnb: { [H23]: [{ start: "2026-12-28", end: "2026-12-30", summary: "Reserved" }] }, blocked: { [H23]: ["2026-12-28", "2026-12-29"] } })
+    assert.equal(stays.length, 1)
+})
+
+test("the same Airbnb event listed twice is drawn once", () => {
+    const e = { start: "2026-12-18", end: "2026-12-26", summary: "Reserved" }
+    assert.equal(build({ airbnb: { [H23]: [e, { ...e }] } }).length, 1)
+})
+
+// --- Lanes ---
+
+test("stays that don't overlap share lane 0; a same-day changeover too", () => {
+    const stays = build({ bookings: [booking("A", H23, "2026-12-03", "2026-12-07"), booking("B", H23, "2026-12-07", "2026-12-09")] })
+    const lanes = g.assignLanes(stays)
+    assert.equal(lanes.get("A"), 0)
+    assert.equal(lanes.get("B"), 0)
+})
+
+test("overlapping stays stack in lanes, and a lane is reused once free", () => {
+    const stays = build({
+        bookings: [
+            booking("A", H23, "2026-12-28", "2027-01-02"),
+            booking("B", H23, "2026-12-30", "2027-01-01", "pending"),
+            booking("C", H23, "2026-12-31", "2027-01-04"),
+            booking("D", H23, "2027-01-02", "2027-01-05"),
+        ],
+    })
+    const lanes = g.assignLanes(stays)
+    assert.deepEqual([lanes.get("A"), lanes.get("B"), lanes.get("C"), lanes.get("D")], [0, 1, 2, 0])
+})
+
+test("lanes are counted per house", () => {
+    const stays = build({ bookings: [booking("A", H23, "2026-12-03", "2026-12-07"), booking("B", H22, "2026-12-03", "2026-12-07")] })
+    const lanes = g.assignLanes(stays)
+    assert.equal(lanes.get("A"), 0)
+    assert.equal(lanes.get("B"), 0)
+})
+
+// --- Double bookings ---
+
+test("two guests on the same night in one house is a double booking", () => {
+    const stays = build({ bookings: [booking("K", H23, "2026-12-28", "2027-01-02"), booking("J", H23, "2026-12-30", "2027-01-01", "pending")] })
+    const found = g.doubleBookings(stays)
+    assert.equal(found.length, 1)
+    assert.deepEqual([found[0].first.id, found[0].second.id, found[0].from, found[0].to, found[0].nights], ["K", "J", "2026-12-30", "2027-01-01", 2])
+})
+
+test("a website stay and an Airbnb Reserved stay on the same night clash", () => {
+    const stays = build({ bookings: [booking("A", H23, "2026-12-20", "2026-12-23")], airbnb: { [H23]: [{ start: "2026-12-22", end: "2026-12-24", summary: "Reserved" }] } })
+    assert.equal(g.doubleBookings(stays).length, 1)
+})
+
+test("a Not available block on a stay's nights is not a double booking", () => {
+    const stays = build({ bookings: [booking("A", H23, "2026-12-20", "2026-12-23")], airbnb: { [H23]: [{ start: "2026-12-20", end: "2026-12-25", summary: "Airbnb (Not available)" }] } })
+    assert.equal(stays.length, 2)
+    assert.deepEqual(g.doubleBookings(stays), [])
+    assert.equal(g.clashNights(stays, H23).size, 0)
+})
+
+test("a same-day changeover is not a double booking", () => {
+    const stays = build({ bookings: [booking("A", H23, "2026-12-03", "2026-12-07"), booking("B", H23, "2026-12-07", "2026-12-09")] })
+    assert.deepEqual(g.doubleBookings(stays), [])
+})
+
+test("the same nights in two different houses are not a double booking", () => {
+    const stays = build({ bookings: [booking("A", H23, "2026-12-03", "2026-12-07"), booking("B", H22, "2026-12-03", "2026-12-07")] })
+    assert.deepEqual(g.doubleBookings(stays), [])
+})
+
+test("clash nights count every guest on the night", () => {
+    const stays = build({
+        bookings: [booking("A", H23, "2026-12-28", "2027-01-02"), booking("B", H23, "2026-12-30", "2027-01-01"), booking("C", H23, "2026-12-31", "2027-01-04")],
+    })
+    const nights = g.clashNights(stays, H23)
+    assert.deepEqual(Array.from(nights), [["2026-12-30", 2], ["2026-12-31", 3], ["2027-01-01", 2]])
+})
+
+// --- Month and week bars ---
+
+test("December 2026 has five weeks, Sunday first, padded with the months around it", () => {
+    const weeks = g.monthWeeks("2026-12")
+    assert.equal(weeks.length, 5)
+    assert.equal(weeks[0][0].day, "2026-11-29")
+    assert.equal(weeks[0][0].inMonth, false)
+    assert.equal(weeks[0][2].day, "2026-12-01")
+    assert.equal(weeks[4][6].day, "2027-01-02")
+})
+
+test("a month starting on Sunday starts on the first cell", () => {
+    assert.equal(g.monthWeeks("2026-11")[0][0].day, "2026-11-01")
+    assert.equal(g.monthWeeks("2026-02").length, 4)
+})
+
+const barsOf = (stays, week, month = "2026-12") => g.weekBars({ week, month, stays, lanes: g.assignLanes(stays), houseOrder: [H23, H22] })
+
+test("a bar runs from the middle of check-in to the middle of checkout, rounded at both ends", () => {
+    const stays = build({ bookings: [booking("A", H23, "2026-12-03", "2026-12-07")] })
+    const { bars, slots } = barsOf(stays, g.monthWeeks("2026-12")[0])
+    assert.equal(slots, 1)
+    assert.deepEqual([bars[0].left, bars[0].width, bars[0].roundLeft, bars[0].roundRight, bars[0].continuesTo], [4.5, 2.5, true, false, null])
+    const next = barsOf(stays, g.monthWeeks("2026-12")[1]).bars[0]
+    assert.deepEqual([next.left, next.width, next.roundLeft, next.roundRight], [0, 1.5, false, true])
+})
+
+test("a stay past the month's end stops square at the edge and says where it continues to", () => {
+    const stays = build({ bookings: [booking("A", H23, "2026-12-28", "2027-01-02")] })
+    const bar = barsOf(stays, g.monthWeeks("2026-12")[4]).bars[0]
+    // Dec 31 is a Thursday: the month ends at 5 days from Sunday
+    assert.deepEqual([bar.left, bar.width, bar.roundRight, bar.continuesTo], [1.5, 3.5, false, "2027-01-02"])
+})
+
+test("a stay begun before the month starts square at the month's first day", () => {
+    const stays = build({ bookings: [booking("A", H23, "2026-11-28", "2026-12-03")] })
+    const bar = barsOf(stays, g.monthWeeks("2026-12")[0]).bars[0]
+    assert.deepEqual([bar.left, bar.roundLeft, bar.roundRight], [2, false, true])
+})
+
+test("stays outside the week are not drawn in it", () => {
+    const stays = build({ bookings: [booking("A", H23, "2026-12-14", "2026-12-16")] })
+    assert.equal(barsOf(stays, g.monthWeeks("2026-12")[0]).bars.length, 0)
+})
+
+test("overlapping stays in one week take separate rows; the row count grows", () => {
+    const stays = build({ bookings: [booking("A", H23, "2026-12-28", "2027-01-02"), booking("B", H23, "2026-12-30", "2027-01-01", "pending")] })
+    const { bars, slots } = barsOf(stays, g.monthWeeks("2026-12")[4])
+    assert.equal(slots, 2)
+    assert.deepEqual(bars.map((b) => b.slot), [0, 1])
+})
+
+test("in Both houses view, House 23's rows come before House 22's", () => {
+    const stays = build({ bookings: [booking("B", H22, "2026-12-05", "2026-12-08"), booking("A", H23, "2026-12-03", "2026-12-07")] })
+    const { bars, slots } = barsOf(stays, g.monthWeeks("2026-12")[0])
+    assert.equal(slots, 2)
+    assert.equal(bars.find((b) => b.stay.id === "A").slot, 0)
+    assert.equal(bars.find((b) => b.stay.id === "B").slot, 1)
+})
+
+// --- Coming up ---
+
+const blockedOf = (list) => ({ [H23]: list })
+
+test("coming up: confirmed stays, Airbnb stays and hand-blocked runs from today on, earliest first", () => {
+    const stays = build({
+        bookings: [booking("A", H23, "2026-12-17", "2026-12-21"), booking("P", H23, "2026-12-22", "2026-12-24", "pending"), booking("Old", H23, "2026-12-01", "2026-12-05")],
+        airbnb: { [H23]: [{ start: "2026-12-26", end: "2026-12-28", summary: "Reserved" }] },
+    })
+    const blocked = blockedOf(["2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20", "2026-12-24", "2026-12-25", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"])
+    const rows = g.comingUp({ stays, blocked, houses: [H23], today: "2026-12-19" })
+    assert.deepEqual(rows.map((r) => [r.kind, r.start, r.end, r.nights, r.now]), [
+        ["stay", "2026-12-19", "2026-12-21", 2, true],
+        ["blocked", "2026-12-24", "2026-12-26", 2, false],
+        ["stay", "2026-12-26", "2026-12-28", 2, false],
+    ])
+})
+
+test("coming up: a stay that checks out today is over", () => {
+    const stays = build({ bookings: [booking("A", H23, "2026-12-15", "2026-12-19")] })
+    assert.deepEqual(g.comingUp({ stays, blocked: {}, houses: [H23], today: "2026-12-19" }), [])
+})
+
+test("coming up in both houses keeps each house's rows, House 23 first on the same day", () => {
+    const stays = build({ bookings: [booking("B", H22, "2026-12-22", "2026-12-24"), booking("A", H23, "2026-12-22", "2026-12-23")] })
+    const rows = g.comingUp({ stays, blocked: {}, houses: [H23, H22], today: "2026-12-19" })
+    assert.deepEqual(rows.map((r) => r.house), [H23, H22])
+})
+
+test("when text: Now, Tomorrow, in N days", () => {
+    assert.equal(g.whenText("2026-12-19", "2026-12-19"), "Now")
+    assert.equal(g.whenText("2026-12-10", "2026-12-19"), "Now")
+    assert.equal(g.whenText("2026-12-20", "2026-12-19"), "Tomorrow")
+    assert.equal(g.whenText("2026-12-28", "2026-12-19"), "in 9 days")
+})
+
+// --- Stay panel ---
+
+test("previous stay: the guest stay that ends last before check-in, same house, pending and closed ignored", () => {
+    const stays = build({
+        bookings: [booking("A", H23, "2026-12-03", "2026-12-07"), booking("B", H23, "2026-12-09", "2026-12-12"), booking("P", H23, "2026-12-12", "2026-12-13", "pending"), booking("X", H22, "2026-12-14", "2026-12-15"), booking("C", H23, "2026-12-15", "2026-12-18")],
+        airbnb: { [H23]: [{ start: "2026-12-13", end: "2026-12-14", summary: "Airbnb (Not available)" }] },
+    })
+    const c = stays.find((s) => s.id === "C")
+    assert.equal(g.previousStay(c, stays).id, "B")
+    assert.equal(g.previousStay(stays.find((s) => s.id === "A"), stays), null)
+})
+
+test("default stay: under way today, else next to arrive", () => {
+    const stays = build({ bookings: [booking("A", H23, "2026-12-03", "2026-12-07"), booking("B", H23, "2026-12-18", "2026-12-21"), booking("C", H23, "2026-12-25", "2026-12-27")] })
+    assert.equal(g.defaultStay(stays, "2026-12-19").id, "B")
+    assert.equal(g.defaultStay(stays, "2026-12-22").id, "C")
+    assert.equal(g.defaultStay(stays, "2027-02-01").id, "C")
+    assert.equal(g.defaultStay([], "2026-12-19"), null)
+})
+
+// --- Block dates mode ---
+
+test("picked nights split into ones to block and ones to unblock", () => {
+    const { toBlock, toUnblock } = g.splitPicked(["2026-12-22", "2026-12-20", "2026-12-21", "2026-12-20"], new Set(["2026-12-21"]))
+    assert.deepEqual(toBlock, ["2026-12-20", "2026-12-22"])
+    assert.deepEqual(toUnblock, ["2026-12-21"])
+})
+
+test("pickable: this month, today or later, not Airbnb, not a confirmed booking's", () => {
+    const args = { month: "2026-12", today: "2026-12-19", airbnbDates: new Set(["2026-12-25"]), heldByBooking: new Set(["2026-12-28"]) }
+    assert.equal(g.isPickable("2026-12-19", args), true)
+    assert.equal(g.isPickable("2026-12-18", args), false)
+    assert.equal(g.isPickable("2026-12-25", args), false)
+    assert.equal(g.isPickable("2026-12-28", args), false)
+    assert.equal(g.isPickable("2027-01-02", args), false)
+})
+
+test("booked nights are the confirmed website stays' nights only", () => {
+    const stays = build({ bookings: [booking("A", H23, "2026-12-03", "2026-12-05"), booking("P", H23, "2026-12-07", "2026-12-08", "pending")], airbnb: { [H23]: [{ start: "2026-12-10", end: "2026-12-11", summary: "Reserved" }] } })
+    assert.deepEqual(Array.from(g.bookedNights(stays, H23)), ["2026-12-03", "2026-12-04"])
+})
+
+test("select all blocked picks the month's hand-blocked nights from today on, not a booking's", () => {
+    const blocked = ["2026-12-10", "2026-12-20", "2026-12-21", "2026-12-28", "2027-01-03"]
+    assert.deepEqual(g.blockedByHandInMonth("2026-12", "2026-12-19", blocked, new Set(["2026-12-28"])), ["2026-12-20", "2026-12-21"])
+})
+
+test("nights taken in a month: blocked and Airbnb nights, each once", () => {
+    assert.equal(g.nightsTaken("2026-12", ["2026-12-01", "2026-12-02", "2027-01-01"], ["2026-12-02", "2026-12-03"]), 3)
+    assert.equal(g.daysInMonth("2026-12"), 31)
+    assert.equal(g.daysInMonth("2028-02"), 29)
+})

@@ -1,0 +1,263 @@
+// The admin Calendar: what it sends (lib/calendar-actions.ts), how its modal
+// moves focus (components/admin-modal.tsx) and what its month grid draws
+// (components/calendar-month.tsx). Guest names here are invented.
+require("./helpers/tsx-loader.cjs")
+const { test } = require("node:test")
+const assert = require("node:assert/strict")
+const React = require("react")
+const { renderToStaticMarkup } = require("react-dom/server")
+const a = require("../lib/calendar-actions.ts")
+const g = require("../lib/calendar-grid.ts")
+const { nextFocusIndex } = require("../components/admin-modal.tsx")
+const { CalendarMonth, stayLabel } = require("../components/calendar-month.tsx")
+
+function fakeServer(respond = () => ({})) {
+    const sent = []
+    const fetcher = async (url, init = {}) => {
+        sent.push({ url, method: init.method || "GET", body: init.body ? JSON.parse(init.body) : undefined, keepalive: init.keepalive })
+        const r = respond(url, init) || {}
+        if (r.throws) throw new Error("network down")
+        return { ok: r.ok ?? true, status: r.status ?? 200, json: async () => r.json ?? {} }
+    }
+    return { sent, fetcher }
+}
+
+// --- Block and unblock: same endpoint and body as the old page ---
+
+test("block: POST /api/blocked-dates {house, dates, action}, resolves to the server's list", async () => {
+    const { sent, fetcher } = fakeServer(() => ({ json: { dates: ["2026-12-20", "2026-12-21"] } }))
+    const dates = await a.postBlockedDates(fetcher, "house-23", ["2026-12-21"], "block")
+    assert.deepEqual(sent, [{ url: "/api/blocked-dates", method: "POST", body: { house: "house-23", dates: ["2026-12-21"], action: "block" }, keepalive: undefined }])
+    assert.deepEqual(dates, ["2026-12-20", "2026-12-21"])
+})
+
+test("unblock sends action unblock", async () => {
+    const { sent, fetcher } = fakeServer(() => ({ json: { dates: [] } }))
+    await a.postBlockedDates(fetcher, "house-22", ["2026-12-21"], "unblock")
+    assert.equal(sent[0].body.action, "unblock")
+    assert.equal(sent[0].body.house, "house-22")
+})
+
+test("a refused block rejects instead of wiping the house's blocked nights", async () => {
+    const { fetcher } = fakeServer(() => ({ ok: false, status: 500, json: { error: "x" } }))
+    await assert.rejects(a.postBlockedDates(fetcher, "house-23", ["2026-12-21"], "block"))
+})
+
+test("blocking the same nights twice sends the same request twice (the server keeps one copy)", async () => {
+    const { sent, fetcher } = fakeServer(() => ({ json: { dates: ["2026-12-21"] } }))
+    await a.postBlockedDates(fetcher, "house-23", ["2026-12-21"], "block")
+    await a.postBlockedDates(fetcher, "house-23", ["2026-12-21"], "block")
+    assert.deepEqual(sent[0].body, sent[1].body)
+})
+
+// --- Unblock from Coming up, with Undo ---
+
+function undoHarness({ respond, press }) {
+    const log = []
+    const { sent, fetcher } = fakeServer(respond)
+    let pending
+    const undoable = (o) => {
+        log.push(`toast:${o.title}`)
+        pending = o
+    }
+    a.unblockWithUndo({
+        house: "house-23",
+        nights: ["2026-12-24", "2026-12-25"],
+        title: "Unblocked 2 nights",
+        description: "Thu 24 Dec → Fri 25 Dec · House 23",
+        fetcher,
+        undoable,
+        remove: () => log.push("remove"),
+        putBack: () => log.push("putBack"),
+        apply: (d) => log.push(`apply:${d.join(",")}`),
+        failed: () => log.push("failed"),
+    })
+    if (press === "undo") pending.undo()
+    else pending.send()
+    return { log, sent }
+}
+
+test("unblock with undo: the nights leave at once and nothing is sent before the toast runs out", () => {
+    const { log, sent } = undoHarness({ press: "undo" })
+    assert.deepEqual(log, ["remove", "toast:Unblocked 2 nights", "putBack"])
+    assert.deepEqual(sent, [])
+})
+
+test("unblock with undo: when the toast runs out the request goes, with keepalive, and the server's list is applied", async () => {
+    const { log, sent } = undoHarness({ respond: () => ({ json: { dates: ["2026-12-31"] } }) })
+    await new Promise((r) => setImmediate(r))
+    assert.deepEqual(sent.map((s) => [s.url, s.body.action, s.body.dates.join(","), s.keepalive]), [["/api/blocked-dates", "unblock", "2026-12-24,2026-12-25", true]])
+    assert.deepEqual(log, ["remove", "toast:Unblocked 2 nights", "apply:2026-12-31"])
+})
+
+test("unblock with undo: a failed request puts the nights back and says so", async () => {
+    const { log } = undoHarness({ respond: () => ({ ok: false, status: 500 }) })
+    await new Promise((r) => setImmediate(r))
+    assert.deepEqual(log, ["remove", "toast:Unblocked 2 nights", "putBack", "failed"])
+})
+
+test("unblock with undo: a network error is handled the same way", async () => {
+    const { log } = undoHarness({ respond: () => ({ throws: true }) })
+    await new Promise((r) => setImmediate(r))
+    assert.deepEqual(log.slice(-2), ["putBack", "failed"])
+})
+
+// --- Sync and reads ---
+
+test("sync reads blocked nights and Airbnb per house from the same endpoints as before", async () => {
+    const { sent, fetcher } = fakeServer((url) =>
+        url.startsWith("/api/airbnb-sync") ? { json: { dates: ["2026-12-18"], events: [{ start: "2026-12-18", end: "2026-12-19", summary: "Reserved" }] } } : { json: { dates: ["2026-12-01"] } }
+    )
+    assert.deepEqual(await a.readBlockedDates(fetcher, "house-23"), ["2026-12-01"])
+    const airbnb = await a.readAirbnb(fetcher, "house-23")
+    assert.equal(airbnb.events[0].summary, "Reserved")
+    assert.deepEqual(sent.map((s) => s.url), ["/api/blocked-dates?house=house-23", "/api/airbnb-sync?house=house-23"])
+})
+
+test("an Airbnb read that fails rejects, so the page keeps what it showed", async () => {
+    const { fetcher } = fakeServer(() => ({ ok: false, status: 502, json: { error: "Airbnb down" } }))
+    await assert.rejects(a.readAirbnb(fetcher, "house-23"))
+})
+
+test("a house with no Airbnb link reads as no events", async () => {
+    const { fetcher } = fakeServer(() => ({ json: { dates: [], events: [], message: "No Airbnb iCal URL configured for this house" } }))
+    assert.deepEqual(await a.readAirbnb(fetcher, "house-22"), { dates: [], events: [] })
+})
+
+test("reads: the list, an empty list (the 'nothing has read' warning), or null when unreadable", async () => {
+    let s = fakeServer(() => ({ json: { reads: [{ at: "2026-12-19T09:04:00Z", userAgent: "Airbnb" }] } }))
+    assert.equal((await a.readFeedReads(s.fetcher, "house-23"))[0].userAgent, "Airbnb")
+    assert.equal(s.sent[0].url, "/api/calendar/house-23/reads")
+    s = fakeServer(() => ({ json: { reads: [] } }))
+    assert.deepEqual(await a.readFeedReads(s.fetcher, "house-23"), [])
+    s = fakeServer(() => ({ throws: true }))
+    assert.equal(await a.readFeedReads(s.fetcher, "house-23"), null)
+})
+
+test("the export link is the house's /ical feed, and the page never fetches it (a fetch counts as a read)", () => {
+    assert.equal(a.exportUrl("https://example.com", "house-23"), "https://example.com/api/calendar/house-23/ical")
+    const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
+    assert.ok(!/fetch\([^)]*ical/.test(page))
+})
+
+// --- Modal focus ---
+
+test("Tab wraps from the last control to the first, Shift+Tab the other way", () => {
+    assert.equal(nextFocusIndex(3, 0, false), 1)
+    assert.equal(nextFocusIndex(3, 2, false), 0)
+    assert.equal(nextFocusIndex(3, 0, true), 2)
+    assert.equal(nextFocusIndex(3, -1, false), 0)
+    assert.equal(nextFocusIndex(3, -1, true), 2)
+    assert.equal(nextFocusIndex(0, -1, false), -1)
+})
+
+// --- The month grid ---
+
+const H23 = "house-23"
+const H22 = "house-22"
+const booking = (id, house, checkIn, checkOut, status = "confirmed", guestName = "Test Guest", guests = 1) => ({ id, house, guestName, guests, checkIn, checkOut, status })
+
+function renderMonth({ stays, both = false, blockMode = false, selectedId = null, cell = () => ({ blockedBy: [], clash: 0, bothFree: false, pickable: false, picked: false, pickedBlocked: false }) }) {
+    const month = "2026-12"
+    return renderToStaticMarkup(
+        React.createElement(CalendarMonth, {
+            month,
+            weeks: g.monthWeeks(month),
+            today: "2026-12-19",
+            stays,
+            lanes: g.assignLanes(stays),
+            houseOrder: [H23, H22],
+            both,
+            shortName: (h) => h.replace("house-", ""),
+            blockMode,
+            selectedId,
+            clashing: new Set(g.doubleBookings(stays).flatMap((c) => [c.first.id, c.second.id])),
+            cell,
+            onPickStay: () => {},
+            onPickNight: () => {},
+        })
+    )
+}
+const stays = (bookings, airbnb = {}) => g.buildStays({ bookings, airbnb, blocked: {}, houses: [H23, H22] })
+
+test("bar labels: guest and party, pending, Airbnb Reserved and Not available", () => {
+    const list = stays([booking("A", H23, "2026-12-03", "2026-12-07", "confirmed", "Aline", 3), booking("B", H23, "2026-12-09", "2026-12-10", "pending", "Bruno")], {
+        [H23]: [{ start: "2026-12-12", end: "2026-12-14", summary: "Reserved" }, { start: "2026-12-15", end: "2026-12-16", summary: "Airbnb (Not available)" }],
+    })
+    assert.deepEqual(list.map(stayLabel), ["Aline + 2", "Bruno · Pending", "Airbnb · Reserved", "Airbnb · Not available"])
+})
+
+test("Both houses: each bar starts with its house and takes its colour; one house: all bars #222222", () => {
+    const list = stays([booking("A", H23, "2026-12-03", "2026-12-05", "confirmed", "Aline"), booking("B", H22, "2026-12-03", "2026-12-05", "confirmed", "Bruno")])
+    const bothHtml = renderMonth({ stays: list, both: true })
+    assert.ok(bothHtml.includes("23 · Aline"))
+    assert.ok(bothHtml.includes("22 · Bruno"))
+    assert.ok(/background:#8A6A55/.test(bothHtml.replace(/\s/g, "")))
+    const oneHtml = renderMonth({ stays: list.filter((s) => s.house === H22) })
+    assert.ok(oneHtml.includes(">Bruno<"))
+    assert.ok(!/#8A6A55/.test(oneHtml))
+})
+
+test("a pending bar is white with a dashed outline", () => {
+    const html = renderMonth({ stays: stays([booking("P", H23, "2026-12-09", "2026-12-11", "pending", "Bruno")]) })
+    assert.ok(/background:#FFFFFF;color:#222222;border:2px dashed #222222/.test(html))
+})
+
+test("a stay past the month's end says where it continues to", () => {
+    const html = renderMonth({ stays: stays([booking("A", H23, "2026-12-28", "2027-01-02", "confirmed", "Aline")]) })
+    assert.ok(html.includes("Aline → Jan 2"))
+})
+
+test("double-booked stays carry the ! badge and say so to screen readers", () => {
+    const html = renderMonth({ stays: stays([booking("A", H23, "2026-12-28", "2027-01-02", "confirmed", "Aline"), booking("B", H23, "2026-12-30", "2027-01-01", "pending", "Bruno")]) })
+    assert.equal((html.match(/overlaps another stay/g) || []).length, 2)
+    assert.equal((html.match(/>!</g) || []).length, 2)
+})
+
+test("overlapping stays make their week taller", () => {
+    const html = renderMonth({ stays: stays([booking("A", H23, "2026-12-28", "2027-01-02"), booking("B", H23, "2026-12-29", "2027-01-01"), booking("C", H23, "2026-12-30", "2026-12-31")]) })
+    assert.ok(html.includes("height:124px"))
+})
+
+test("the selected stay has the brick-red ring; in block mode bars fade and ignore clicks", () => {
+    const list = stays([booking("A", H23, "2026-12-03", "2026-12-05")])
+    assert.ok(renderMonth({ stays: list, selectedId: "A" }).includes("0 0 0 5px #B8473F"))
+    const block = renderMonth({ stays: list, selectedId: "A", blockMode: true })
+    assert.ok(block.includes("opacity:0.3"))
+    assert.ok(block.includes("pointer-events:none"))
+    assert.ok(!block.includes("0 0 0 5px #B8473F"))
+})
+
+test("cells: today circled, past crossed out, hand blocks striped with Blocked, clashes say N stays, picks outlined", () => {
+    const cell = (day) => ({
+        blockedBy: day === "2026-12-22" ? ["23"] : [],
+        clash: day === "2026-12-30" ? 2 : 0,
+        bothFree: false,
+        pickable: day >= "2026-12-19",
+        picked: day === "2026-12-23" || day === "2026-12-22",
+        pickedBlocked: day === "2026-12-22",
+    })
+    const html = renderMonth({ stays: [], blockMode: true, cell })
+    assert.ok(/bg-\[#B8473F\][^>]*>19</.test(html))
+    assert.ok(/line-through[^>]*>18</.test(html))
+    assert.ok(html.includes("repeating-linear-gradient"))
+    assert.ok(html.includes(">Blocked<"))
+    assert.ok(html.includes(">2 stays<"))
+    assert.ok(html.includes("Wed Dec 23, selected to block"))
+    assert.ok(html.includes("Tue Dec 22, blocked by hand, selected to unblock"))
+    assert.ok(html.includes("border:2px solid #C13515"))
+    assert.ok(html.includes("border:2px solid #222222"))
+})
+
+test("Both houses: a hand block reads '23 blocked' and open nights 'Both free'", () => {
+    const cell = (day) => ({ blockedBy: day === "2026-12-22" ? ["23"] : [], clash: 0, bothFree: day === "2026-12-23", pickable: false, picked: false, pickedBlocked: false })
+    const html = renderMonth({ stays: [], both: true, cell })
+    assert.ok(html.includes(">23 blocked<"))
+    assert.ok(html.includes(">Both free<"))
+    assert.ok(!html.includes("repeating-linear-gradient"))
+})
+
+test("open nights show no price", () => {
+    const html = renderMonth({ stays: [] })
+    assert.ok(!/RWF/.test(html))
+})
