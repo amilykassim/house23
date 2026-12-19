@@ -9,7 +9,10 @@ import { houses } from "@/lib/houses"
 import { compactRwf, formatRwf, formatUsd, usdLineToRwf } from "@/lib/currency"
 import { usePrices } from "@/lib/use-prices"
 import { type RejectionReason } from "@/lib/rejection-reasons"
-import { forgetBookings, loadBookings } from "@/lib/admin-data"
+import { forgetBookings, loadBookings, loadExpenses, loadPersonal } from "@/lib/admin-data"
+import { monthlyProfit } from "@/lib/monthly-profit"
+import type { PersonalExpense, StipendMonth } from "@/lib/personal"
+import { readSavedAfterPersonal, resolveAfterPersonal } from "@/lib/personal-view"
 import { houseColor } from "@/components/earnings-insights"
 import { BUTTON_DARK, BUTTON_OUTLINE, ConfirmPanel, Fold, RejectPanel, StatusPill } from "@/components/admin-booking-review"
 import { Skeleton, rise, useCountUp, useGrown } from "@/components/admin-motion"
@@ -35,7 +38,10 @@ interface Booking {
     specialRequests: string
     status: "pending" | "confirmed" | "cancelled"
     createdAt: string
+    freeNights?: number
 }
+type Personal = { expenses: PersonalExpense[]; stipends: StipendMonth[] }
+const NO_PERSONAL: Personal = { expenses: [], stipends: [] }
 
 const SECTION_TITLE = "text-[22px] font-bold tracking-[-0.02em] leading-tight text-foreground"
 const TILE = "min-w-0 rounded-[20px] p-5 flex flex-col gap-1.5"
@@ -44,6 +50,13 @@ const CARD_TITLE = "text-[17px] font-bold tracking-[-0.01em] text-foreground"
 
 export default function AdminDashboardPage() {
     const [bookings, setBookings] = useState<Booking[]>([])
+    // For the profit/loss chart. Without expenses the chart says so rather
+    // than show revenue as profit; without personal (load failed) the standard
+    // stipend still counts, as on Insights.
+    const [expenses, setExpenses] = useState<{ amountRwf: number; date: string }[] | null>(null)
+    const [personal, setPersonal] = useState<Personal>(NO_PERSONAL)
+    // Same choice as Insights' "Take off personal", saved on this device
+    const [afterPersonal] = useState(() => resolveAfterPersonal(null, readSavedAfterPersonal(globalThis.localStorage)))
     const prices = usePrices()
     const [loading, setLoading] = useState(true)
     const [actionLoading, setActionLoading] = useState<string | null>(null)
@@ -57,10 +70,13 @@ export default function AdminDashboardPage() {
     const today = startOfDay(new Date())
 
     const fetchBookings = () => {
-        loadBookings<Booking>()
-            .then(setBookings)
-            .catch(() => { })
-            .finally(() => setLoading(false))
+        Promise.all([
+            loadBookings<Booking>().then(setBookings).catch(() => { }),
+            loadExpenses<{ amountRwf: number; date: string }>().then(setExpenses).catch(() => setExpenses(null)),
+            loadPersonal<Partial<Personal>>()
+                .then((p) => setPersonal({ expenses: p?.expenses ?? [], stipends: p?.stipends ?? [] }))
+                .catch(() => { }),
+        ]).finally(() => setLoading(false))
     }
 
     useEffect(() => {
@@ -167,22 +183,11 @@ export default function AdminDashboardPage() {
             bookingsByHouse[b.house] = (bookingsByHouse[b.house] || 0) + 1
         })
 
-        // Monthly revenue (last 6 months)
-        const monthlyRevenue: { month: string; revenue: number; bookings: number }[] = []
-        for (let i = 5; i >= 0; i--) {
-            const d = new Date(today)
-            d.setMonth(d.getMonth() - i)
-            const monthKey = format(d, "yyyy-MM")
-            const monthLabel = format(d, "MMM")
-            const monthBookings = activeBookings.filter(
-                (b) => b.createdAt.startsWith(monthKey)
-            )
-            monthlyRevenue.push({
-                month: monthLabel,
-                revenue: monthBookings.reduce((sum, b) => sum + b.totalRwf, 0),
-                bookings: monthBookings.length,
-            })
-        }
+        // Profit or loss for each of the last 6 months, counted as Insights
+        // counts it (nights stayed, confirmed only, minus that month's expenses)
+        const monthlyResult = expenses
+            ? monthlyProfit({ bookings, expenses, personal, afterPersonal, today, houseSlugs: houses.map((h) => h.slug) })
+            : null
 
         // Occupancy rate (days booked out of days in current month)
         const daysInMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate()
@@ -220,12 +225,18 @@ export default function AdminDashboardPage() {
             currentlyHosting,
             revenueByHouse,
             bookingsByHouse,
-            monthlyRevenue,
+            monthlyResult,
             occupancyRate,
         }
-    }, [bookings, today])
+    }, [bookings, expenses, personal, afterPersonal, today])
 
-    const maxRevenue = Math.max(...stats.monthlyRevenue.map((m) => m.revenue), 1)
+    // Profit bars rise above the zero line and losses hang below it, both on one scale
+    const CHART_H = 140
+    const maxGain = Math.max(...(stats.monthlyResult ?? []).map((m) => m.profit), 0)
+    const maxLoss = Math.max(...(stats.monthlyResult ?? []).map((m) => -m.profit), 0)
+    const gainH = maxGain + maxLoss > 0 ? (CHART_H * maxGain) / (maxGain + maxLoss) : CHART_H
+    const lossH = CHART_H - gainH
+    const signedRwf = (n: number) => `${Math.round(n) < 0 ? "−" : ""}${compactRwf(Math.abs(n))}`
 
     // Motion: revenue counts up once when the page arrives; bars grow in
     const shownRevenueRwf = useCountUp(stats.totalRevenueRwf, !loading)
@@ -361,29 +372,61 @@ export default function AdminDashboardPage() {
 
             <div {...rise(6)} className="m-rise grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
                 <div className="min-w-0 lg:col-span-2 flex flex-col gap-6">
-                    {/* Revenue, last 6 months */}
-                    <section aria-labelledby="revenue" className={`${CARD} m-card`}>
+                    {/* Profit or loss, last 6 months */}
+                    <section aria-labelledby="profit" className={`${CARD} m-card`}>
                         <div className="flex items-baseline justify-between gap-3">
-                            <h2 id="revenue" className={CARD_TITLE}>
-                                Revenue
+                            <h2 id="profit" className={CARD_TITLE}>
+                                Profit and loss
                             </h2>
-                            <span className="text-[13px] text-muted-foreground">Last 6 months · RWF</span>
+                            <span className="text-[13px] text-muted-foreground">
+                                Last 6 months · RWF{afterPersonal ? " · after personal" : ""}
+                            </span>
                         </div>
-                        <div className="grid grid-cols-6 gap-2 sm:gap-3 items-end">
-                            {stats.monthlyRevenue.map((m, i) => {
-                                const current = i === stats.monthlyRevenue.length - 1
-                                return (
-                                    <div key={m.month} className="min-w-0 flex flex-col items-center gap-1.5">
-                                        <span className="text-xs font-semibold text-muted-foreground truncate max-w-full">{compactRwf(m.revenue)}</span>
-                                        <div
-                                            className={`m-grow-h w-full rounded-t-lg ${current ? "bg-foreground" : "bg-[#D4D4D4]"}`}
-                                            style={{ height: grown ? `${Math.max((m.revenue / maxRevenue) * 120, 4)}px` : "4px" }}
-                                        />
-                                        <span className={`text-[13px] text-foreground ${current ? "font-bold" : "font-medium"}`}>{m.month}</span>
-                                    </div>
-                                )
-                            })}
-                        </div>
+                        {stats.monthlyResult ? (
+                            <div className="grid grid-cols-6 gap-2 sm:gap-3">
+                                {stats.monthlyResult.map((m, i) => {
+                                    const current = i === stats.monthlyResult!.length - 1
+                                    const loss = Math.round(m.profit) < 0
+                                    const span = maxGain + maxLoss
+                                    const barH = span > 0 ? Math.max((Math.abs(m.profit) / span) * CHART_H, 4) : 4
+                                    const detail =
+                                        `${format(parseISO(`${m.key}-01`), "MMMM yyyy")}: revenue ${formatRwf(m.revenue)}` +
+                                        ` − expenses ${formatRwf(m.expenses)}` +
+                                        (afterPersonal ? ` − personal ${formatRwf(m.personal)}` : "") +
+                                        ` = ${loss ? "loss" : "profit"} ${formatRwf(Math.abs(m.profit))}`
+                                    return (
+                                        <div key={m.key} title={detail} aria-label={detail} className="min-w-0 flex flex-col items-center gap-1.5">
+                                            <span className={`text-xs font-semibold truncate max-w-full ${loss ? "text-[#C62828]" : "text-muted-foreground"}`}>
+                                                {signedRwf(m.profit)}
+                                            </span>
+                                            <div className="w-full flex flex-col">
+                                                <div className="w-full flex items-end" style={{ height: `${gainH}px` }}>
+                                                    {!loss && (
+                                                        <div
+                                                            className={`m-grow-h w-full rounded-t-lg ${current ? "bg-foreground" : "bg-[#D4D4D4]"}`}
+                                                            style={{ height: grown ? `${barH}px` : "4px" }}
+                                                        />
+                                                    )}
+                                                </div>
+                                                {lossH > 0 && (
+                                                    <div className="w-full flex items-start border-t border-border" style={{ height: `${lossH}px` }}>
+                                                        {loss && (
+                                                            <div
+                                                                className={`m-grow-h w-full rounded-b-lg ${current ? "bg-[#C62828]" : "bg-[#F2B8B5]"}`}
+                                                                style={{ height: grown ? `${barH}px` : "4px" }}
+                                                            />
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </div>
+                                            <span className={`text-[13px] text-foreground ${current ? "font-bold" : "font-medium"}`}>{m.label}</span>
+                                        </div>
+                                    )
+                                })}
+                            </div>
+                        ) : (
+                            <p className="text-sm text-muted-foreground">The expenses couldn&apos;t be loaded, so profit can&apos;t be shown. Reload the page to try again.</p>
+                        )}
                     </section>
 
                     {/* Revenue and bookings by house */}
