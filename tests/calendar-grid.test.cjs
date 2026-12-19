@@ -310,6 +310,34 @@ test("nights taken in a month: blocked and Airbnb nights, each once", () => {
     assert.equal(g.daysInMonth("2028-02"), 29)
 })
 
+test("nights taken also counts a confirmed booking's night with no blocked row (the lost Dec 12)", () => {
+    const blocked = ["2026-12-10", "2026-12-11"]
+    // Booking 10 -> 13 holds 10, 11, 12; the row for 12 is missing
+    const held = ["2026-12-10", "2026-12-11", "2026-12-12"]
+    assert.equal(g.nightsTaken("2026-12", blocked, [], held), 3)
+    assert.deepEqual(Array.from(g.takenNightsOf("2026-12", blocked, ["2026-12-20"], held)).sort(), ["2026-12-10", "2026-12-11", "2026-12-12", "2026-12-20"])
+    // Held nights of other months are left out
+    assert.equal(g.nightsTaken("2026-12", [], [], ["2026-11-30", "2027-01-01"]), 0)
+})
+
+test("control: without booked nights the count is what it was", () => {
+    assert.equal(g.nightsTaken("2026-12", ["2026-12-01", "2026-12-02", "2027-01-01"], ["2026-12-02", "2026-12-03"], []), 3)
+})
+
+test("night state: taken in every house shown; free only with nothing taken or drawn", () => {
+    const list = build({ bookings: [booking("C", H23, "2026-11-29", "2026-11-30"), booking("P", H23, "2026-11-19", "2026-11-20", "pending")] })
+    const takenOf = { [H23]: new Set(["2026-11-29"]), [H22]: new Set(["2026-11-29", "2026-11-30"]) }
+    // Checkout morning: the night of the 30th is free in house 23 (November's case)
+    assert.deepEqual(g.nightState("2026-11-29", [H23], takenOf, list), { taken: true, free: false })
+    assert.deepEqual(g.nightState("2026-11-30", [H23], takenOf, list), { taken: false, free: true })
+    // A pending booking's night: not taken, not free
+    assert.deepEqual(g.nightState("2026-11-19", [H23], takenOf, list), { taken: false, free: false })
+    // Both houses: taken only if taken in both, free only if free in both
+    assert.deepEqual(g.nightState("2026-11-29", [H23, H22], takenOf, list), { taken: true, free: false })
+    assert.deepEqual(g.nightState("2026-11-30", [H23, H22], takenOf, list), { taken: false, free: false })
+    assert.deepEqual(g.nightState("2026-11-03", [H23, H22], takenOf, list), { taken: false, free: true })
+})
+
 // --- Airbnb double bookings and merges (the Calendar's merge card) ---
 
 const RES = (start, end) => ({ start, end, summary: "Reserved" })

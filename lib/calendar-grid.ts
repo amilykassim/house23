@@ -401,11 +401,32 @@ export function defaultStay(stays: CalendarStay[], today: string): CalendarStay 
     )
 }
 
-/** Nights of `month` a house can't sell: blocked here (bookings included) or taken on Airbnb. */
-export function nightsTaken(month: string, blocked: Iterable<string>, airbnbDates: Iterable<string>): number {
+/**
+ * Nights of `month` a house can't sell: blocked, taken on Airbnb, or held by a
+ * confirmed booking. The booking's own nights count even when a blocked-dates
+ * row for them has gone missing, so the count always agrees with the bars.
+ */
+export function takenNightsOf(month: string, blocked: Iterable<string>, airbnbDates: Iterable<string>, held: Iterable<string> = []): Set<string> {
     const taken = new Set<string>()
-    for (const d of Array.from(blocked).concat(Array.from(airbnbDates))) if (d.slice(0, 7) === month) taken.add(d)
-    return taken.size
+    for (const d of Array.from(blocked).concat(Array.from(airbnbDates), Array.from(held))) if (d.slice(0, 7) === month) taken.add(d)
+    return taken
+}
+
+/**
+ * One night of the month grid across the houses shown. Taken: every house
+ * counts it taken (the line through a past day). Free: no house has it taken
+ * or a stay drawn on it (a pending booking is not taken, but not free either).
+ */
+export function nightState(day: string, houses: string[], takenOf: Record<string, ReadonlySet<string>>, stays: CalendarStay[]): { taken: boolean; free: boolean } {
+    const drawn = (h: string) => stays.some((s) => s.house === h && s.checkIn <= day && s.checkOut > day)
+    return {
+        taken: houses.every((h) => takenOf[h]?.has(day) ?? false),
+        free: houses.every((h) => !(takenOf[h]?.has(day) ?? false) && !drawn(h)),
+    }
+}
+
+export function nightsTaken(month: string, blocked: Iterable<string>, airbnbDates: Iterable<string>, held: Iterable<string> = []): number {
+    return takenNightsOf(month, blocked, airbnbDates, held).size
 }
 
 export const daysInMonth = (month: string) =>

@@ -25,8 +25,9 @@ import {
     mergePair,
     monthWeeks,
     needsLook,
-    nightsTaken,
+    nightState,
     splitPicked,
+    takenNightsOf,
     whenText,
     pastBookingWindow,
     type AirbnbEvent,
@@ -206,21 +207,22 @@ export default function AdminCalendarPage() {
     const upcomingClashes = clashes.filter((c) => c.to > todayKey || c.from.slice(0, 7) === month)
 
     const handByHouse = (h: string, day: string) => blockedSet[h].has(day) && !heldByBooking[h].has(day)
+    // The nights the count calls taken, per house; the grid crosses out the same ones
+    const takenOf = useMemo(
+        () => Object.fromEntries(HOUSES.map((h) => [h, takenNightsOf(month, blockedOf[h], data[h]?.airbnb?.dates ?? [], heldByBooking[h])])),
+        [month, blockedOf, data, heldByBooking]
+    )
     const cell = (day: string): CellInfo => {
         const blockedBy = shown.filter((h) => handByHouse(h, day)).map(shortName)
         const clash = Math.max(0, ...shown.map((h) => clashMaps[h]?.get(day) ?? 0))
-        const bothFree =
-            both && shown.every((h) => !blockedSet[h].has(day) && !airbnbSet[h].has(day) && !stays.some((s) => s.house === h && s.checkIn <= day && s.checkOut > day))
+        const { taken, free } = nightState(day, shown, takenOf, stays)
         const pickable = blockMode && isPickable(day, { month, today: todayKey, airbnbDates: airbnbSet[view], heldByBooking: heldByBooking[view] })
         const isPicked = blockMode && picked.has(day)
-        return { blockedBy, clash, bothFree, pickable, picked: isPicked, pickedBlocked: isPicked && blockedSet[view].has(day) }
+        return { blockedBy, clash, taken, free, pickable, picked: isPicked, pickedBlocked: isPicked && blockedSet[view].has(day) }
     }
 
     const takenText = shown
-        .map((h) => {
-            const taken = nightsTaken(month, blockedOf[h], data[h]?.airbnb?.dates ?? [])
-            return `${both ? `${houseName(h)}: ` : ""}${taken} of ${daysInMonth(month)} nights taken`
-        })
+        .map((h) => `${both ? `${houseName(h)}: ` : ""}${takenOf[h].size} of ${daysInMonth(month)} nights taken`)
         .join(" · ")
 
     // --- Switching ---

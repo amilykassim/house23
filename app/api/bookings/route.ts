@@ -370,7 +370,12 @@ export async function PATCH(request: NextRequest) {
             // Auto-add guest phone to house guide access
             await addGuideAccessForBooking(booking, tx)
         } else if (status !== "confirmed" && previousStatus === "confirmed") {
-            await unblockDates(booking.house, stayDates, tx)
+            // Free the nights, except any still covered by another confirmed booking
+            // (this booking is no longer confirmed, so it is not among them)
+            const others = await listBookings({ house: booking.house, status: "confirmed" }, tx)
+            const stillBooked = new Set(others.flatMap((b) => expandDateRange(b.checkIn, b.checkOut)))
+            const freed = stayDates.filter((d) => !stillBooked.has(d))
+            if (freed.length > 0) await unblockDates(booking.house, freed, tx)
             // Remove guest phone from house guide access
             await removeGuideAccessForBooking(booking, tx)
         }

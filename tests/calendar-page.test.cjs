@@ -277,7 +277,7 @@ const H23 = "house-23"
 const H22 = "house-22"
 const booking = (id, house, checkIn, checkOut, status = "confirmed", guestName = "Test Guest", guests = 1) => ({ id, house, guestName, guests, checkIn, checkOut, status })
 
-function renderMonth({ stays, both = false, blockMode = false, selectedId = null, cell = () => ({ blockedBy: [], clash: 0, bothFree: false, pickable: false, picked: false, pickedBlocked: false }) }) {
+function renderMonth({ stays, both = false, blockMode = false, selectedId = null, cell = () => ({ blockedBy: [], clash: 0, taken: false, free: false, pickable: false, picked: false, pickedBlocked: false }) }) {
     const month = "2026-12"
     return renderToStaticMarkup(
         React.createElement(CalendarMonth, {
@@ -354,7 +354,8 @@ test("cells: today circled, past crossed out, hand blocks striped with Blocked, 
     const cell = (day) => ({
         blockedBy: day === "2026-12-22" ? ["23"] : [],
         clash: day === "2026-12-30" ? 2 : 0,
-        bothFree: false,
+        taken: day < "2026-12-19",
+        free: false,
         pickable: day >= "2026-12-19",
         picked: day === "2026-12-23" || day === "2026-12-22",
         pickedBlocked: day === "2026-12-22",
@@ -372,11 +373,39 @@ test("cells: today circled, past crossed out, hand blocks striped with Blocked, 
 })
 
 test("Both houses: a hand block reads '23 blocked' and open nights 'Both free'", () => {
-    const cell = (day) => ({ blockedBy: day === "2026-12-22" ? ["23"] : [], clash: 0, bothFree: day === "2026-12-23", pickable: false, picked: false, pickedBlocked: false })
+    const cell = (day) => ({ blockedBy: day === "2026-12-22" ? ["23"] : [], clash: 0, taken: false, free: day === "2026-12-23", pickable: false, picked: false, pickedBlocked: false })
     const html = renderMonth({ stays: [], both: true, cell })
     assert.ok(html.includes(">23 blocked<"))
     assert.ok(html.includes(">Both free<"))
     assert.ok(!html.includes("repeating-linear-gradient"))
+})
+
+test("a past night is crossed out only when taken; a free night says Free, past or not", () => {
+    const cell = (day) => ({ blockedBy: [], clash: 0, taken: day === "2026-12-10", free: day === "2026-12-16" || day === "2026-12-24", pickable: false, picked: false, pickedBlocked: false })
+    const html = renderMonth({ stays: [], cell })
+    assert.ok(/line-through[^>]*>10</.test(html))
+    assert.ok(!/line-through[^>]*>16</.test(html))
+    // A past night neither taken nor free (a pending booking's) is not crossed out and has no note
+    assert.ok(!/line-through[^>]*>17</.test(html))
+    assert.equal((html.match(/>Free</g) || []).length, 2)
+    assert.ok(html.includes("Wed Dec 16, free"))
+    assert.ok(!html.includes("Thu Dec 17, free"))
+    assert.ok(!html.includes(">Both free<"))
+})
+
+test("Both houses: a past night free in both says Both free too", () => {
+    const cell = (day) => ({ blockedBy: [], clash: 0, taken: false, free: day === "2026-12-16", pickable: false, picked: false, pickedBlocked: false })
+    const html = renderMonth({ stays: [], both: true, cell })
+    assert.ok(html.includes(">Both free<"))
+    assert.ok(html.includes("Wed Dec 16, both free"))
+    assert.ok(!html.includes(">Free<"))
+})
+
+test("a cramped week (stacked bars) shows no Free note", () => {
+    const list = stays([booking("A", H23, "2026-12-28", "2027-01-02"), booking("B", H23, "2026-12-29", "2027-01-01")])
+    const cell = (day) => ({ blockedBy: [], clash: 0, taken: false, free: day === "2026-12-27" || day === "2026-12-03", pickable: false, picked: false, pickedBlocked: false })
+    const html = renderMonth({ stays: list, cell })
+    assert.equal((html.match(/>Free</g) || []).length, 1)
 })
 
 test("open nights show no price", () => {
@@ -398,7 +427,7 @@ test("a booking merged with Airbnb shows the house mark and says so; a Not avail
             month, weeks: g.monthWeeks(month), today: "2026-12-19", stays: list, lanes: g.assignLanes(list), houseOrder: [H23, H22], both: true,
             shortName: (h) => h.replace("house-", ""), blockMode: false, selectedId: null, clashing: new Set(),
             attention: new Set(["airbnb:house-22:2026-12-27:2026-12-30"]),
-            cell: () => ({ blockedBy: [], clash: 0, bothFree: false, pickable: false, picked: false, pickedBlocked: false }),
+            cell: () => ({ blockedBy: [], clash: 0, taken: false, free: false, pickable: false, picked: false, pickedBlocked: false }),
             onPickStay: () => {}, onPickNight: () => {},
         })
     )

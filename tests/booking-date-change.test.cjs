@@ -314,3 +314,64 @@ dbTest("guests: a failure while saving them rolls the dates back too; the retry 
     assert.equal(retry.status, 200)
     assert.equal((await guestsOf("BK-1")).guests, 3)
 })
+
+// ---- Cancelling a confirmed booking gives back only the nights no other confirmed booking holds
+
+// BK-6 shares the night of Jan 12 with BK-1 (both confirmed): the overlap that lost Dec 12 in production
+async function seedOverlap() {
+    await seed()
+    await sql(`INSERT INTO bookings (id, house, house_name, guest_name, guest_phone, check_in, check_out, nights, free_nights,
+                   price_per_night, total, total_rwf, status, source) VALUES
+        ('BK-6', 'house-22', 'House 22', 'Guest Six', '0788000006', '2027-01-12', '2027-01-14', 2, 0, 51, 102, 150042, 'confirmed', 'manual')`)
+    await sql(`INSERT INTO blocked_dates (house, date) VALUES ('house-22', '2027-01-13') ON CONFLICT DO NOTHING`)
+}
+
+dbTest("cancelling a confirmed booking keeps a night another confirmed booking still holds", async () => {
+    await seedOverlap()
+    const { status } = await call("PATCH", { id: "BK-1", status: "cancelled" })
+    assert.equal(status, 200)
+    assert.equal((await row("BK-1")).status, "cancelled")
+    // Jan 10 and 11 are freed; Jan 12 stays blocked for BK-6
+    assert.deepEqual(await blocked(), ["2027-01-12", "2027-01-13", "2027-01-20", "2027-01-21", "2027-01-30"])
+    assert.deepEqual(await blocked("house-23"), ["2027-01-10", "2027-01-11", "2027-01-12"])
+})
+
+dbTest("a pending booking on the same night does not keep it blocked", async () => {
+    await seedOverlap()
+    await sql(`UPDATE bookings SET status = 'pending' WHERE id = 'BK-6'`)
+    await call("PATCH", { id: "BK-1", status: "cancelled" })
+    assert.deepEqual((await blocked()).filter((d) => d < "2027-01-20"), ["2027-01-13"])
+})
+
+dbTest("cancelling twice gives the same rows (idempotent)", async () => {
+    await seedOverlap()
+    assert.equal((await call("PATCH", { id: "BK-1", status: "cancelled" })).status, 200)
+    const once = { rows: await bookingRows(), blocked: await blocked() }
+    assert.equal((await call("PATCH", { id: "BK-1", status: "cancelled" })).status, 200)
+    assert.deepEqual(await bookingRows(), once.rows)
+    assert.deepEqual(await blocked(), once.blocked)
+})
+
+dbTest("a failure while cancelling rolls everything back; the retry then works", async () => {
+    await seedOverlap()
+    const before = { rows: await bookingRows(), blocked: await blocked() }
+    await sql(`CREATE OR REPLACE FUNCTION fail_unblock() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'boom'; END $$ LANGUAGE plpgsql`)
+    await sql(`CREATE TRIGGER fail_unblock BEFORE DELETE ON blocked_dates FOR EACH ROW EXECUTE FUNCTION fail_unblock()`)
+    try {
+        await assert.rejects(call("PATCH", { id: "BK-1", status: "cancelled" }), /boom/)
+    } finally {
+        await sql(`DROP TRIGGER fail_unblock ON blocked_dates`)
+        await sql(`DROP FUNCTION fail_unblock()`)
+    }
+    assert.deepEqual(await bookingRows(), before.rows)
+    assert.deepEqual(await blocked(), before.blocked)
+    assert.equal((await call("PATCH", { id: "BK-1", status: "cancelled" })).status, 200)
+    assert.deepEqual((await blocked()).filter((d) => d < "2027-01-20"), ["2027-01-12", "2027-01-13"])
+})
+
+dbTest("control: re-confirming the cancelled booking blocks all its nights again", async () => {
+    await seedOverlap()
+    await call("PATCH", { id: "BK-1", status: "cancelled" })
+    await call("PATCH", { id: "BK-1", status: "confirmed" })
+    assert.deepEqual((await blocked()).filter((d) => d < "2027-01-20"), ["2027-01-10", "2027-01-11", "2027-01-12", "2027-01-13"])
+})

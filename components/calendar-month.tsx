@@ -22,8 +22,10 @@ export interface CellInfo {
     blockedBy: string[]
     /** Guests on this night when two or more, in the houses shown */
     clash: number
-    /** Both houses shown and nothing on this night in either */
-    bothFree: boolean
+    /** Counted as taken in every house shown: blocked, on Airbnb or held by a confirmed booking */
+    taken: boolean
+    /** Nothing on this night in any house shown: not taken and no stay drawn on it */
+    free: boolean
     pickable: boolean
     picked: boolean
     /** Picked and already blocked: pressing Unblock would open it */
@@ -145,10 +147,11 @@ function DayCell({
           : "1px solid #E4E4E4"
     let note = ""
     if (!tight && manual) note = both ? `${info.blockedBy.join(" & ")} blocked` : "Blocked"
-    else if (!tight && info.bothFree && !past) note = "Both free"
+    else if (!tight && info.free) note = both ? "Both free" : "Free"
     let aria = format(parseISO(day), "EEE MMM d")
     if (isToday) aria += ", today"
     if (manual) aria += ", blocked by hand"
+    else if (info.free) aria += both ? ", both free" : ", free"
     if (info.clash > 1) aria += `, ${info.clash} stays`
     if (info.picked) aria += info.pickedBlocked ? ", selected to unblock" : ", selected to block"
     return (
@@ -166,7 +169,7 @@ function DayCell({
                     {Number(day.slice(8))}
                 </span>
             ) : (
-                <span className={`absolute top-2.5 left-2 sm:left-3 text-sm sm:text-base font-semibold ${past ? "text-[#6A6A6A] line-through" : ""}`}>{Number(day.slice(8))}</span>
+                <span className={`absolute top-2.5 left-2 sm:left-3 text-sm sm:text-base font-semibold ${past ? `text-[#6A6A6A] ${info.taken ? "line-through" : ""}` : ""}`}>{Number(day.slice(8))}</span>
             )}
             {manual && <Lock aria-hidden="true" className="absolute top-3 right-2 sm:right-auto sm:left-10 h-3 w-3 text-[#484848]" strokeWidth={2.6} />}
             {info.clash > 1 && (
