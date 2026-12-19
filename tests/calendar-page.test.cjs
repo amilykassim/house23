@@ -252,6 +252,14 @@ test("the Airbnb sync card has no 'Imported from Airbnb' list", () => {
     assert.ok(page.includes("Airbnb calendar sync"), "the card itself stays")
 })
 
+test("no legend under the month", () => {
+    const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
+    assert.ok(!page.includes("<Legend"))
+    assert.ok(!page.includes("function Legend"))
+    assert.ok(!page.includes("Confirmed stay"))
+    assert.ok(!page.includes("Double-booked night"))
+})
+
 // --- Modal focus ---
 
 test("Tab wraps from the last control to the first, Shift+Tab the other way", () => {

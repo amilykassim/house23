@@ -39,7 +39,7 @@ import { Collapse, Skeleton, rise, undoable } from "@/components/admin-motion"
 import { AdminSheet, useNarrow } from "@/components/admin-sheet"
 import { AdminModal } from "@/components/admin-modal"
 import { BookingDetails, useBookingActions, type Booking } from "@/components/booking-details"
-import { CalendarMonth, LOOK, colorOf, stayLabel, type CellInfo } from "@/components/calendar-month"
+import { CalendarMonth, colorOf, stayLabel, type CellInfo } from "@/components/calendar-month"
 import { ClosedCard, MergeCard } from "@/components/airbnb-clash-card"
 import { addBookingHref } from "@/lib/booking-prefill"
 import { cancelBookingSilently, postDismiss, postMerge, postUnlink, readAirbnbLinks, type HouseLinks, type MergeRequest } from "@/lib/airbnb-merge"
@@ -572,7 +572,6 @@ export default function AdminCalendarPage() {
                             </div>
                         )}
 
-                        <Legend both={both} view={view} />
 
                         {(blockMode || message) && (
                         <div className="border-t border-[#EBEBEB] pt-3.5 flex flex-col gap-3">
@@ -792,55 +791,6 @@ export default function AdminCalendarPage() {
 }
 
 const nameOf = (s: CalendarStay) => (s.kind === "website" ? s.guestName ?? "a guest" : s.kind === "reserved" ? "an Airbnb guest" : "Airbnb")
-
-function Legend({ both, view }: { both: boolean; view: string }) {
-    const swatch = "w-[26px] h-3 rounded-md"
-    return (
-        <div className="flex flex-wrap gap-x-[18px] gap-y-2 pt-0.5 text-[13px] text-muted-foreground">
-            {both ? (
-                HOUSES.map((h) => (
-                    <span key={h} className="flex items-center gap-2">
-                        <span className={swatch} style={{ background: colorOf(h) }} />
-                        {houseName(h)}
-                    </span>
-                ))
-            ) : (
-                <span className="flex items-center gap-2">
-                    <span className={swatch} style={{ background: colorOf(view) }} />
-                    Confirmed stay
-                </span>
-            )}
-            <span className="flex items-center gap-2">
-                <span className="w-[22px] h-2 rounded-md border-2 border-dashed border-[#6A6A6A]" />
-                Pending
-            </span>
-            <span className="flex items-center gap-1.5">
-                <Home aria-hidden="true" className="h-3.5 w-3.5 text-[#484848]" strokeWidth={2.6} />
-                Booked on Airbnb
-            </span>
-            <span className="flex items-center gap-2">
-                <span className={swatch} style={{ background: "#6A6A6A" }} />
-                Closed on Airbnb
-            </span>
-            <span className="flex items-center gap-2">
-                <span className={swatch} style={{ background: "#6A6A6A", boxShadow: `0 0 0 1.5px #FFFFFF, 0 0 0 3px ${LOOK}` }} />
-                Closed on Airbnb, not recorded here
-            </span>
-            <span className="flex items-center gap-2">
-                <span className="w-[18px] h-3.5 rounded border border-[#DDDDDD]" style={{ background: "repeating-linear-gradient(135deg, #E6E6E6 0 4px, #FFFFFF 4px 8px)" }} />
-                Blocked by hand
-            </span>
-            <span className="flex items-center gap-2">
-                <span className="w-[18px] h-3.5 rounded border border-[#F3C4BE] bg-[#FFF0EE]" />
-                Double-booked night
-            </span>
-            <span className="flex items-center gap-2">
-                <span className="w-3 h-3 rounded-full bg-[#B8473F]" />
-                Today
-            </span>
-        </div>
-    )
-}
 
 function ComingUp({
     rows,
