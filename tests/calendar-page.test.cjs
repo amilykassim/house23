@@ -372,51 +372,65 @@ test("cells: today circled, past crossed out, hand blocks striped with Blocked, 
     assert.ok(html.includes("border:2px solid #222222"))
 })
 
-// The free-night dot: the cell holding a given day number, and whether it has the dot
+// A free night's cell is green: the cell holding a given day number, and whether it is
 const dayCell = (html, n) => html.split("<button").find((b) => new RegExp(`>${n}</span>`).test(b) && b.includes("rounded-xl")) || ""
-const hasDot = (html, n) => /data-free=""/.test(dayCell(html, n))
+const GREEN = "background:#E3F3EA;border:1.5px solid #3E9B6A"
+const isGreen = (html, n) => dayCell(html, n).includes(GREEN)
 
-test("Both houses: a hand block reads '23 blocked'; a night free in both gets the dot", () => {
+test("Both houses: a hand block reads '23 blocked'; a night free in both is green", () => {
     const cell = (day) => ({ blockedBy: day === "2026-12-22" ? ["23"] : [], clash: 0, taken: false, free: day === "2026-12-23", pickable: false, picked: false, pickedBlocked: false })
     const html = renderMonth({ stays: [], both: true, cell })
     assert.ok(html.includes(">23 blocked<"))
-    assert.ok(hasDot(html, 23))
+    assert.ok(isGreen(html, 23))
     assert.ok(html.includes("Wed Dec 23, both free"))
-    assert.ok(!hasDot(html, 22))
+    assert.ok(!isGreen(html, 22))
     assert.ok(!html.includes("repeating-linear-gradient"))
 })
 
-test("a past night is crossed out only when taken; a free night gets the green dot, past or not", () => {
+test("a past night is crossed out only when taken; a free night's cell is green, past or not", () => {
     const cell = (day) => ({ blockedBy: [], clash: 0, taken: day === "2026-12-10", free: day === "2026-12-16" || day === "2026-12-24", pickable: false, picked: false, pickedBlocked: false })
     const html = renderMonth({ stays: [], cell })
     assert.ok(/line-through[^>]*>10</.test(html))
     assert.ok(!/line-through[^>]*>16</.test(html))
-    // A past night neither taken nor free (a pending booking's) is not crossed out and has no dot
+    // A past night neither taken nor free (a pending booking's) is not crossed out and not green
     assert.ok(!/line-through[^>]*>17</.test(html))
-    assert.equal((html.match(/data-free=""/g) || []).length, 2)
-    assert.ok(hasDot(html, 16) && hasDot(html, 24))
-    assert.ok(!hasDot(html, 17) && !hasDot(html, 10))
+    assert.equal(html.split(GREEN).length - 1, 2)
+    assert.ok(isGreen(html, 16) && isGreen(html, 24))
+    assert.ok(!isGreen(html, 17) && !isGreen(html, 10))
+    // Taken past days and open days keep their old fills
+    assert.ok(dayCell(html, 10).includes("background:#F7F7F7;border:1px solid #E4E4E4"))
+    assert.ok(dayCell(html, 17).includes("background:#F7F7F7;border:1px solid #E4E4E4"))
+    assert.ok(dayCell(html, 25).includes("background:#FFFFFF;border:1px solid #E4E4E4"))
     assert.ok(html.includes("Wed Dec 16, free"))
     assert.ok(!html.includes("Thu Dec 17, free"))
-    // No words: the label is gone, in either view
+    // No dot and no words
+    assert.ok(!html.includes("data-free"))
     assert.ok(!/>(Both )?[Ff]ree</.test(html))
 })
 
-test("the dot is the same on phones and desktop: always shown, green, hidden from screen readers", () => {
+test("a free night's day number is dark green and bold, never crossed out; the same on phones and desktop", () => {
     const cell = (day) => ({ blockedBy: [], clash: 0, taken: false, free: day === "2026-12-16", pickable: false, picked: false, pickedBlocked: false })
-    const dot = dayCell(renderMonth({ stays: [], cell }), 16).match(/<span aria-hidden="true" data-free="" class="([^"]*)" style="([^"]*)"/)
-    assert.ok(dot)
-    const classes = dot[1].split(/\s+/)
-    assert.ok(!classes.includes("hidden") && !classes.some((c) => c.startsWith("sm:hidden")))
-    for (const c of ["absolute", "rounded-full", "w-2", "h-2"]) assert.ok(classes.includes(c), c)
-    assert.ok(dot[2].includes("background:#1A7F4B"))
+    const num = dayCell(renderMonth({ stays: [], cell }), 16).match(/<span class="([^"]*)" style="([^"]*)">16<\/span>/)
+    assert.ok(num)
+    const classes = num[1].split(/\s+/)
+    assert.ok(classes.includes("font-bold"))
+    assert.ok(!classes.includes("line-through") && !classes.some((c) => c.includes("hidden")))
+    assert.ok(num[2].includes("color:#145C37"))
 })
 
-test("a cramped week (stacked bars) still shows the dot: it sits above the bars", () => {
+test("a cramped week (stacked bars) still shows free nights green", () => {
     const list = stays([booking("A", H23, "2026-12-28", "2027-01-02"), booking("B", H23, "2026-12-29", "2027-01-01")])
     const cell = (day) => ({ blockedBy: [], clash: 0, taken: false, free: day === "2026-12-27" || day === "2026-12-03", pickable: false, picked: false, pickedBlocked: false })
     const html = renderMonth({ stays: list, cell })
-    assert.ok(hasDot(html, 27) && hasDot(html, 3))
+    assert.ok(isGreen(html, 27) && isGreen(html, 3))
+})
+
+test("a picked free night: green fill under the pick outline; a free today keeps its circle", () => {
+    const cell = (day) => ({ blockedBy: [], clash: 0, taken: false, free: day === "2026-12-23" || day === "2026-12-19", pickable: true, picked: day === "2026-12-23", pickedBlocked: false })
+    const html = renderMonth({ stays: [], blockMode: true, cell })
+    assert.ok(dayCell(html, 23).includes("background:#E3F3EA;border:2px solid #222222"))
+    assert.ok(/bg-\[#B8473F\][^>]*>19</.test(html))
+    assert.ok(html.includes("Sat Dec 19, today, free"))
 })
 
 test("control: Blocked stays a desktop-only note with its old look", () => {
@@ -427,7 +441,7 @@ test("control: Blocked stays a desktop-only note with its old look", () => {
     for (const c of ["hidden", "sm:block", "absolute", "right-1", "truncate", "text-xs", "font-bold", "text-foreground"]) assert.ok(note.includes(c), c)
     assert.ok(note.includes("bottom-2") || note.includes("sm:bottom-2"))
     assert.ok(note.includes("left-3") || note.includes("sm:left-3"))
-    assert.ok(!html.includes('data-free=""'))
+    assert.ok(!html.includes("#E3F3EA"))
 })
 
 test("open nights show no price", () => {

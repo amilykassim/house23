@@ -14,8 +14,10 @@ export const colorOf = (house: string) => HOUSE_COLOR[house] ?? "#222222"
 /** The ring on "Not available" nights the website still sells */
 export const LOOK = "#E0A35A"
 const CLOSED = "#6A6A6A"
-/** The dot on free nights: 5.0:1 on white, 4.7:1 on the past days' grey */
-const FREE = "#1A7F4B"
+/** A free night's cell: green fill, a border 3:1 on white and on the fill, and the day in dark green (7:1) */
+const FREE_FILL = "#E3F3EA"
+const FREE_BORDER = "1.5px solid #3E9B6A"
+const FREE_INK = "#145C37"
 const HATCH = "repeating-linear-gradient(135deg, #E6E6E6 0 5px, #FFFFFF 5px 10px)"
 const label = (key: string) => format(parseISO(key), "MMM d")
 
@@ -139,14 +141,16 @@ function DayCell({
     const isToday = day === today
     const manual = info.blockedBy.length > 0
     const pickable = blockMode && info.pickable
-    const background = info.clash > 1 ? "#FFF0EE" : manual && !both ? HATCH : past ? "#F7F7F7" : "#FFFFFF"
+    const background = info.clash > 1 ? "#FFF0EE" : manual && !both ? HATCH : info.free ? FREE_FILL : past ? "#F7F7F7" : "#FFFFFF"
     const border = info.picked
         ? info.pickedBlocked
             ? "2px solid #C13515"
             : "2px solid #222222"
         : info.clash > 1
           ? "1px solid #F3C4BE"
-          : "1px solid #E4E4E4"
+          : info.free
+            ? FREE_BORDER
+            : "1px solid #E4E4E4"
     const note = !tight && manual ? (both ? `${info.blockedBy.join(" & ")} blocked` : "Blocked") : ""
     let aria = format(parseISO(day), "EEE MMM d")
     if (isToday) aria += ", today"
@@ -169,15 +173,17 @@ function DayCell({
                     {Number(day.slice(8))}
                 </span>
             ) : (
-                <span className={`absolute top-2.5 left-2 sm:left-3 text-sm sm:text-base font-semibold ${past ? `text-[#6A6A6A] ${info.taken ? "line-through" : ""}` : ""}`}>{Number(day.slice(8))}</span>
+                <span
+                    className={`absolute top-2.5 left-2 sm:left-3 text-sm sm:text-base ${info.free ? "font-bold" : `font-semibold ${past ? `text-[#6A6A6A] ${info.taken ? "line-through" : ""}` : ""}`}`}
+                    style={info.free ? { color: FREE_INK } : undefined}
+                >
+                    {Number(day.slice(8))}
+                </span>
             )}
             {manual && <Lock aria-hidden="true" className="absolute top-3 right-2 sm:right-auto sm:left-10 h-3 w-3 text-[#484848]" strokeWidth={2.6} />}
             {info.clash > 1 && (
                 <span className="hidden sm:block absolute top-3 right-2.5 text-[11px] font-bold text-[#A1261A]">{info.clash} stays</span>
             )}
-            {/* A free night: a green dot in the top corner, the same on phones and desktop.
-                The corner is never a lock's or a clash's (a free night has neither), and bars stay below it. */}
-            {info.free && <span aria-hidden="true" data-free="" className="absolute top-3.5 right-2.5 sm:right-3 w-2 h-2 rounded-full" style={{ background: FREE }} />}
             {note && <span className="hidden sm:block absolute bottom-2 left-3 right-1 truncate text-xs font-bold text-foreground">{note}</span>}
         </button>
     )
