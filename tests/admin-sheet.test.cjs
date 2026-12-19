@@ -31,3 +31,15 @@ test("phone width means below Tailwind's md (768px); the server render assumes a
     renderToStaticMarkup(React.createElement(Probe))
     assert.equal(seen, false)
 })
+
+// On iPhone Safari an opacity fade (which Motion runs in the browser's animation engine)
+// showed one wrong frame as it ended: the dim winked off on open and back on on close.
+// The backdrop fades its colour instead, from clear to 40% black.
+test("the backdrop fades its colour from clear, never its opacity", () => {
+    const { BACKDROP_CLEAR, BACKDROP_DIM } = require("../components/admin-sheet.tsx")
+    assert.equal(BACKDROP_CLEAR, "rgba(0, 0, 0, 0)")
+    assert.equal(BACKDROP_DIM, "rgba(0, 0, 0, 0.4)")
+    const backdrop = render(true).match(/<button[^>]*aria-hidden="true"[^>]*>/)[0]
+    assert.ok(backdrop.includes("background-color:rgba(0, 0, 0, 0)"), backdrop)
+    assert.ok(!backdrop.includes("opacity"), backdrop)
+})

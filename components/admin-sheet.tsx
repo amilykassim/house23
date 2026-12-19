@@ -7,6 +7,10 @@ import { nextFocusIndex } from "@/components/admin-modal"
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
+/** The backdrop behind the sheet: clear while it comes and goes, black at 40% once open. */
+export const BACKDROP_CLEAR = "rgba(0, 0, 0, 0)"
+export const BACKDROP_DIM = "rgba(0, 0, 0, 0.4)"
+
 /** True on phone-width screens (below Tailwind's md), where a side panel becomes a bottom sheet. */
 export const NARROW_QUERY = "(max-width: 767px)"
 export function useNarrow(): boolean {
@@ -69,10 +73,14 @@ export function AdminSheet({ open, onClose, label, children }: { open: boolean; 
                         tabIndex={-1}
                         aria-hidden="true"
                         onClick={onClose}
-                        className="absolute inset-0 bg-black/40 cursor-default"
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
+                        className="absolute inset-0 cursor-default"
+                        // Fade the colour, not opacity: Motion hands opacity to the browser's
+                        // own animation engine, and on iPhone Safari the hand-back at the end
+                        // of the fade shows one wrong frame (the dim winks off, or back on).
+                        // A colour fade runs frame by frame in script, like the sheet's slide.
+                        initial={{ backgroundColor: BACKDROP_CLEAR }}
+                        animate={{ backgroundColor: BACKDROP_DIM }}
+                        exit={{ backgroundColor: BACKDROP_CLEAR }}
                         transition={{ duration: still ? 0 : 0.2 }}
                     />
                     <motion.div
