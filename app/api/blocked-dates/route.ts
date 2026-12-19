@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { isAdminRequest } from "@/lib/admin-session"
 import { blockDates, getAllBlockedDates, getBlockedDates, unblockDates } from "@/lib/store"
 
 export const dynamic = "force-dynamic"
@@ -14,7 +15,11 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(await getAllBlockedDates())
 }
 
+// Closing or opening nights: admin only. Reading them (GET) stays open.
 export async function POST(request: NextRequest) {
+    if (!(await isAdminRequest(request))) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
     const body = await request.json()
     const { house, dates, action } = body as {
         house: string

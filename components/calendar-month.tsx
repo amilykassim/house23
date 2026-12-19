@@ -9,7 +9,7 @@ import { weekBars, type CalendarStay, type WeekBar } from "@/lib/calendar-grid"
 
 // The houses' blue and orange, as on the Dashboard (components/earnings-insights.tsx),
 // a shade deeper so white names on the bars stay readable (4.5:1 or more)
-export const HOUSE_COLOR: Record<string, string> = { "house-23": "#222222", "house-22": "#8A6A55" }
+export const HOUSE_COLOR: Record<string, string> = { "house-23": "#222222", "house-22": "#222222" }
 export const colorOf = (house: string) => HOUSE_COLOR[house] ?? "#222222"
 /** The ring on "Not available" nights the website still sells */
 export const LOOK = "#E0A35A"

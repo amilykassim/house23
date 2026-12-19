@@ -207,18 +207,17 @@ test("bar labels: guest and party, pending, Airbnb Reserved and Not available", 
     assert.deepEqual(list.map(stayLabel), ["Aline + 2", "Bruno · Pending", "Airbnb · Reserved", "Airbnb · Not available"])
 })
 
-test("Both houses: each bar starts with its house; House 23 is black, House 22 mocha, in one-house view too", () => {
+test("Both houses: each bar starts with its house; both houses are black, in one-house view too", () => {
     const list = stays([booking("A", H23, "2026-12-03", "2026-12-05", "confirmed", "Aline"), booking("B", H22, "2026-12-03", "2026-12-05", "confirmed", "Bruno")])
     const bothHtml = renderMonth({ stays: list, both: true }).replace(/\s/g, "")
     assert.ok(bothHtml.includes("23·Aline"))
     assert.ok(bothHtml.includes("22·Bruno"))
-    assert.ok(bothHtml.includes("background:#222222"))
-    assert.ok(bothHtml.includes("background:#8A6A55"))
-    assert.ok(!/#1F6FCC|#C2410C/.test(bothHtml))
+    assert.equal(bothHtml.match(/background:#222222/g).length, 2)
+    assert.ok(!/#1F6FCC|#C2410C|#8A6A55/.test(bothHtml))
     const oneHtml = renderMonth({ stays: list.filter((s) => s.house === H22) }).replace(/\s/g, "")
     assert.ok(oneHtml.includes(">Bruno<"))
-    assert.ok(oneHtml.includes("background:#8A6A55"))
-    assert.ok(!/#C2410C|background:#222222/.test(oneHtml))
+    assert.ok(oneHtml.includes("background:#222222"))
+    assert.ok(!/#C2410C|#8A6A55/.test(oneHtml))
 })
 
 test("a pending bar is white with a dashed outline", () => {

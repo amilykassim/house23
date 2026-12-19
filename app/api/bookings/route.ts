@@ -69,7 +69,11 @@ async function removeGuideAccessForBooking(booking: Booking, tx: Db): Promise<vo
 
 const isDate = (d: unknown): d is string => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d)
 
+// Every booking with the guest's contact details: admin only.
 export async function GET(request: NextRequest) {
+    if (!(await isAdminRequest(request))) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
     const { searchParams } = new URL(request.url)
     const house = searchParams.get("house")
     const status = searchParams.get("status")
@@ -320,13 +324,17 @@ async function changeBookingDates(request: NextRequest, body: Record<string, unk
     return NextResponse.json(result.json, { status: result.status })
 }
 
+// Admin only: changing a status blocks or frees nights and emails the guest.
 export async function PATCH(request: NextRequest) {
+    if (!(await isAdminRequest(request))) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
     const body = await request.json()
     if (body && body.status === undefined && (body.checkIn !== undefined || body.checkOut !== undefined)) {
         return changeBookingDates(request, body)
     }
     const { id, status, rejectionReason } = body as { id: string; status: Booking["status"]; rejectionReason?: string }
-    // silent: no email to the guest (the Calendar resolving an Airbnb double booking). Admin only.
+    // silent: no email to the guest (the Calendar resolving an Airbnb double booking).
     const silent = body?.silent === true
 
     if (!id || !["pending", "confirmed", "cancelled"].includes(status)) {
@@ -334,9 +342,6 @@ export async function PATCH(request: NextRequest) {
             { error: "Missing id or status" },
             { status: 400 }
         )
-    }
-    if (silent && !(await isAdminRequest(request))) {
-        return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
     const booking = await transaction(async (tx) => {
