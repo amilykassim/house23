@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { addMonths, format, parseISO } from "date-fns"
-import { Check, ChevronLeft, ChevronRight, Copy, Home, Loader2, Lock, RefreshCw, Settings, TriangleAlert, Unlock } from "lucide-react"
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Home, Loader2, Lock, RefreshCw, Settings, TriangleAlert, Unlock } from "lucide-react"
 import { toast } from "sonner"
 import { houses } from "@/lib/houses"
 import { nightsOf } from "@/lib/date-ranges"
@@ -32,7 +32,7 @@ import {
 } from "@/lib/calendar-grid"
 import { exportUrl, postBlockedDates, readAirbnb, readBlockedDates, readFeedReads, unblockWithUndo, type FeedRead } from "@/lib/calendar-actions"
 import { SegmentedControl } from "@/components/segmented-control"
-import { Skeleton, rise, undoable } from "@/components/admin-motion"
+import { Collapse, Skeleton, rise, undoable } from "@/components/admin-motion"
 import { AdminModal } from "@/components/admin-modal"
 import { BookingDetails, useBookingActions, type Booking } from "@/components/booking-details"
 import { CalendarMonth, colorOf, stayLabel, type CellInfo } from "@/components/calendar-month"
@@ -50,6 +50,8 @@ const ROUND_ARROW =
 const TEXT_LINK = "min-h-11 px-1 text-sm font-semibold text-foreground underline underline-offset-4"
 const PILL_OUTLINE = "min-h-10 px-4 rounded-full border border-[#B0B0B0] bg-card text-sm font-semibold text-foreground hover:bg-[#F7F7F7]"
 const CARD = "m-card rounded-3xl border border-[#DDDDDD] bg-card"
+// Coming up rows shown before "Show N more"
+const SHOWN = 3
 
 type Mode = "stays" | "block"
 interface HouseData {
@@ -79,6 +81,8 @@ export default function AdminCalendarPage() {
     // The Coming up row folding away after Unblock
     const [leaving, setLeaving] = useState<string | null>(null)
     const [copied, setCopied] = useState<string | null>(null)
+    // The imported Airbnb events, folded away until asked for
+    const [eventsOpen, setEventsOpen] = useState(false)
     const [origin, setOrigin] = useState("")
 
     const both = view === BOTH
@@ -509,19 +513,34 @@ export default function AdminCalendarPage() {
                             <ChevronRight aria-hidden="true" className="h-4 w-4" />
                         </button>
                         {shownEvents.length > 0 && (
-                            <div className="border-t border-[#EBEBEB] pt-3.5 flex flex-col gap-2">
-                                <h4 className="text-[13px] font-bold text-muted-foreground">Imported from Airbnb ({shownEvents.length})</h4>
-                                {shownEvents.map((event, idx) => (
-                                    <div key={idx} className="px-3.5 py-2.5 rounded-xl bg-[#F7F7F7] flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
-                                        <span className="text-sm font-semibold text-foreground">
-                                            {format(parseISO(event.start), "MMM d")} → {format(parseISO(event.end), "MMM d, yyyy")}
-                                        </span>
-                                        <span className="text-[13px] text-muted-foreground">
-                                            {both ? `${houseName(event.house)} · ` : ""}
-                                            {event.summary}
-                                        </span>
+                            <div className="border-t border-[#EBEBEB] pt-2">
+                                <h4>
+                                    <button
+                                        type="button"
+                                        onClick={() => setEventsOpen((o) => !o)}
+                                        aria-expanded={eventsOpen}
+                                        aria-controls="airbnb-events"
+                                        className="w-full min-h-11 flex items-center justify-between gap-2 text-left text-[13px] font-bold text-muted-foreground hover:text-foreground"
+                                    >
+                                        Imported from Airbnb ({shownEvents.length})
+                                        <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 transition-transform duration-300 ${eventsOpen ? "rotate-180" : ""}`} />
+                                    </button>
+                                </h4>
+                                <Collapse open={eventsOpen} id="airbnb-events">
+                                    <div className="pt-1 flex flex-col gap-2">
+                                        {shownEvents.map((event, idx) => (
+                                            <div key={idx} className="px-3.5 py-2.5 rounded-xl bg-[#F7F7F7] flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+                                                <span className="text-sm font-semibold text-foreground">
+                                                    {format(parseISO(event.start), "MMM d")} → {format(parseISO(event.end), "MMM d, yyyy")}
+                                                </span>
+                                                <span className="text-[13px] text-muted-foreground">
+                                                    {both ? `${houseName(event.house)} · ` : ""}
+                                                    {event.summary}
+                                                </span>
+                                            </div>
+                                        ))}
                                     </div>
-                                ))}
+                                </Collapse>
                             </div>
                         )}
                     </section>
@@ -681,6 +700,67 @@ function ComingUp({
     const stayCount = rows.filter((r) => r.kind === "stay").length
     const blockedCount = rows.length - stayCount
     const title = both ? "Coming up" : `Coming up at ${houseName(view)}`
+    // The first few rows show; the rest fold away behind "Show N more"
+    const [showAll, setShowAll] = useState(false)
+    const renderRow = (row: ComingUpRow, i: number) => {
+        const key = `${row.house}:${row.run ? row.run.start : row.stay?.id}`
+        const s = row.stay
+        const where = both ? `${houseName(row.house)} · ` : ""
+        const length = row.now && s && s.checkIn < today ? `${plural(row.nights, "night")} left` : plural(row.nights, "night")
+        let sub = ""
+        if (s?.kind === "website") sub = `${where}Booked by ${s.guestName}${s.guests && s.guests > 1 ? ` + ${s.guests - 1}` : ""} · website · ${length}`
+        else if (s?.kind === "reserved") sub = `${where}Booked on Airbnb · name not shared · ${length}`
+        else if (s?.kind === "closed") sub = `${where}Closed on Airbnb · ${length}`
+        else if (row.run) sub = `${where}Blocked by hand · ${plural(row.run.days, "night")}${row.run.startedOn ? ` · started ${format(parseISO(row.run.startedOn), "EEE d MMM")}` : ""}`
+        const run = row.run
+        const title = s
+            ? `${dayLabel(s.checkIn)} → ${dayLabel(s.checkOut)}`
+            : run && run.start === run.end
+              ? run.startedOn ? "Today" : fullDay(run.start)
+              : run
+                ? `${run.startedOn ? "Today" : dayLabel(run.start)} → ${dayLabel(run.end)}`
+                : fullDay(row.start)
+        const chipBg = row.now ? (both ? colorOf(row.house) : "#222222") : "#F2F2F2"
+        return (
+            <li
+                key={key}
+                className={`m-row px-4 sm:px-6 py-2.5 flex items-center gap-3 sm:gap-3.5 ${leaving === key ? "m-fold-away" : "m-rise"}`}
+                style={{ animationDelay: leaving === key ? undefined : `${Math.min(i, 10) * 45}ms` }}
+            >
+                <span aria-hidden="true" className="w-12 h-12 shrink-0 rounded-xl flex flex-col items-center justify-center leading-none" style={{ background: chipBg, color: row.now ? "#FFFFFF" : "#222222" }}>
+                    <span className="text-[17px] font-bold">{format(parseISO(row.start), "d")}</span>
+                    <span className="mt-1 text-[10px] font-bold uppercase">{format(parseISO(row.start), "MMM")}</span>
+                </span>
+                <span className="min-w-0 flex-1 flex flex-col gap-0.5">
+                    <span className="text-[15px] font-semibold text-foreground">{title}</span>
+                    <span className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{sub}</span>
+                </span>
+                <span className={`hidden sm:inline shrink-0 px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap ${row.now ? "bg-foreground text-background" : "bg-[#F2F2F2] text-[#484848]"}`}>
+                    {whenText(row.start, today)}
+                </span>
+                {s?.kind === "website" ? (
+                    <button type="button" onClick={() => onOpen(s.id)} className={`${PILL_OUTLINE} shrink-0 sm:min-w-[116px]`}>
+                        View booking
+                    </button>
+                ) : s ? (
+                    <button type="button" onClick={() => onShow(s)} className={`${PILL_OUTLINE} shrink-0 sm:min-w-[116px]`}>
+                        Show stay
+                    </button>
+                ) : (
+                    <button
+                        type="button"
+                        onClick={() => onUnblock(row)}
+                        disabled={leaving !== null}
+                        aria-label={`Unblock ${title}`}
+                        className={`${PILL_OUTLINE} shrink-0 sm:min-w-[116px] flex items-center justify-center gap-1.5`}
+                    >
+                        <Unlock className="h-3.5 w-3.5" />
+                        Unblock
+                    </button>
+                )}
+            </li>
+        )
+    }
     if (rows.length === 0) {
         return (
             <section aria-label={title} className={`${CARD} m-rise px-5 sm:px-6 py-5 flex items-center gap-4`}>
@@ -707,67 +787,26 @@ function ComingUp({
                     {plural(stayCount, "stay")} · {blockedCount === 1 ? "1 blocked stretch" : `${blockedCount} blocked stretches`}
                 </span>
             </div>
-            <ul className="py-1.5">
-                {rows.map((row, i) => {
-                    const key = `${row.house}:${row.run ? row.run.start : row.stay?.id}`
-                    const s = row.stay
-                    const where = both ? `${houseName(row.house)} · ` : ""
-                    const length = row.now && s && s.checkIn < today ? `${plural(row.nights, "night")} left` : plural(row.nights, "night")
-                    let sub = ""
-                    if (s?.kind === "website") sub = `${where}Booked by ${s.guestName}${s.guests && s.guests > 1 ? ` + ${s.guests - 1}` : ""} · website · ${length}`
-                    else if (s?.kind === "reserved") sub = `${where}Booked on Airbnb · name not shared · ${length}`
-                    else if (s?.kind === "closed") sub = `${where}Closed on Airbnb · ${length}`
-                    else if (row.run) sub = `${where}Blocked by hand · ${plural(row.run.days, "night")}${row.run.startedOn ? ` · started ${format(parseISO(row.run.startedOn), "EEE d MMM")}` : ""}`
-                    const run = row.run
-                    const title = s
-                        ? `${dayLabel(s.checkIn)} → ${dayLabel(s.checkOut)}`
-                        : run && run.start === run.end
-                          ? run.startedOn ? "Today" : fullDay(run.start)
-                          : run
-                            ? `${run.startedOn ? "Today" : dayLabel(run.start)} → ${dayLabel(run.end)}`
-                            : fullDay(row.start)
-                    const chipBg = row.now ? (both ? colorOf(row.house) : "#222222") : "#F2F2F2"
-                    return (
-                        <li
-                            key={key}
-                            className={`m-row px-4 sm:px-6 py-2.5 flex items-center gap-3 sm:gap-3.5 ${leaving === key ? "m-fold-away" : "m-rise"}`}
-                            style={{ animationDelay: leaving === key ? undefined : `${Math.min(i, 10) * 45}ms` }}
+            <ul className={rows.length > SHOWN ? "pt-1.5" : "py-1.5"}>{rows.slice(0, SHOWN).map(renderRow)}</ul>
+            {rows.length > SHOWN && (
+                <>
+                    <Collapse open={showAll} id="coming-up-more">
+                        <ul>{rows.slice(SHOWN).map((row, k) => renderRow(row, k))}</ul>
+                    </Collapse>
+                    <div className="px-5 sm:px-6 pt-1 pb-3 border-t border-[#EBEBEB]">
+                        <button
+                            type="button"
+                            onClick={() => setShowAll((o) => !o)}
+                            aria-expanded={showAll}
+                            aria-controls="coming-up-more"
+                            className="min-h-11 flex items-center gap-1.5 text-sm font-semibold text-foreground underline underline-offset-4"
                         >
-                            <span aria-hidden="true" className="w-12 h-12 shrink-0 rounded-xl flex flex-col items-center justify-center leading-none" style={{ background: chipBg, color: row.now ? "#FFFFFF" : "#222222" }}>
-                                <span className="text-[17px] font-bold">{format(parseISO(row.start), "d")}</span>
-                                <span className="mt-1 text-[10px] font-bold uppercase">{format(parseISO(row.start), "MMM")}</span>
-                            </span>
-                            <span className="min-w-0 flex-1 flex flex-col gap-0.5">
-                                <span className="text-[15px] font-semibold text-foreground">{title}</span>
-                                <span className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{sub}</span>
-                            </span>
-                            <span className={`hidden sm:inline shrink-0 px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap ${row.now ? "bg-foreground text-background" : "bg-[#F2F2F2] text-[#484848]"}`}>
-                                {whenText(row.start, today)}
-                            </span>
-                            {s?.kind === "website" ? (
-                                <button type="button" onClick={() => onOpen(s.id)} className={`${PILL_OUTLINE} shrink-0 sm:min-w-[116px]`}>
-                                    View booking
-                                </button>
-                            ) : s ? (
-                                <button type="button" onClick={() => onShow(s)} className={`${PILL_OUTLINE} shrink-0 sm:min-w-[116px]`}>
-                                    Show stay
-                                </button>
-                            ) : (
-                                <button
-                                    type="button"
-                                    onClick={() => onUnblock(row)}
-                                    disabled={leaving !== null}
-                                    aria-label={`Unblock ${title}`}
-                                    className={`${PILL_OUTLINE} shrink-0 sm:min-w-[116px] flex items-center justify-center gap-1.5`}
-                                >
-                                    <Unlock className="h-3.5 w-3.5" />
-                                    Unblock
-                                </button>
-                            )}
-                        </li>
-                    )
-                })}
-            </ul>
+                            {showAll ? "Show fewer" : `Show ${rows.length - SHOWN} more`}
+                            <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform duration-300 ${showAll ? "rotate-180" : ""}`} />
+                        </button>
+                    </div>
+                </>
+            )}
         </section>
     )
 }
