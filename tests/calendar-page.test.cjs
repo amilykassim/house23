@@ -182,6 +182,16 @@ test("Stays / Block dates: one white thumb that slides, as on the house switch",
     assert.ok(!page.includes('${on ? "bg-card shadow'), "the selected button no longer paints its own background")
 })
 
+test("layout: Coming up sits below both columns; the house switch is as wide as the side column", () => {
+    const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
+    const side = page.indexOf('className="m-rise flex-[1_1_340px]')
+    const coming = page.indexOf("{!loading && <ComingUp")
+    assert.ok(side > 0 && coming > side, "Coming up comes after the side column")
+    assert.equal(page.split("<ComingUp ").length - 1, 1)
+    assert.ok(page.includes('className="w-full sm:w-[340px] max-w-full overflow-x-auto rounded-full"'))
+    assert.ok(page.includes('itemClassName="flex-1 px-4 sm:px-[18px] whitespace-nowrap"'))
+})
+
 // --- Modal focus ---
 
 test("Tab wraps from the last control to the first, Shift+Tab the other way", () => {

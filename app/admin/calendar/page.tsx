@@ -392,10 +392,11 @@ export default function AdminCalendarPage() {
                     <h1 className="text-[28px] sm:text-[34px] leading-tight font-bold tracking-[-0.02em] text-foreground">Calendar</h1>
                     <p className="text-[15px] text-muted-foreground">Website bookings, Airbnb reservations and blocked nights in one place</p>
                 </div>
-                <div className="max-w-full overflow-x-auto rounded-full">
+                {/* As wide as the side column below it, halves equal */}
+                <div className="w-full sm:w-[340px] max-w-full overflow-x-auto rounded-full">
                     <SegmentedControl
-                        className="w-max"
-                        itemClassName="px-4 sm:px-[18px] whitespace-nowrap"
+                        className="w-full"
+                        itemClassName="flex-1 px-4 sm:px-[18px] whitespace-nowrap"
                         options={houses.map((h) => ({ id: h.slug, label: h.name }))}
                         value={view}
                         onChange={pickView}
@@ -556,8 +557,6 @@ export default function AdminCalendarPage() {
                         </div>
                         )}
                     </section>
-
-                    {!loading && <ComingUp rows={rows} both={both} view={view} today={todayKey} leaving={leaving} onShow={showStay} onOpen={(id) => openBooking(id)} onUnblock={unblockRow} />}
                 </div>
 
                 <div {...rise(2)} className="m-rise flex-[1_1_340px] min-w-0 flex flex-col gap-6">
@@ -634,6 +633,9 @@ export default function AdminCalendarPage() {
                     </section>
                 </div>
             </div>
+
+            {/* Below both columns, full width: the month and the side column end level */}
+            {!loading && <ComingUp rows={rows} both={both} view={view} today={todayKey} leaving={leaving} onShow={showStay} onOpen={(id) => openBooking(id)} onUnblock={unblockRow} />}
 
             <AdminModal
                 open={settingsOpen}
