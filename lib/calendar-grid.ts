@@ -106,8 +106,16 @@ export function compareStays(a: CalendarStay, b: CalendarStay): number {
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0
 }
 
-/** Whether a stay means a guest is there: what a double booking is made of. Closed nights have no guest. */
+/** Whether a stay means a guest is there. Closed nights have no guest. */
 export const hasGuest = (s: CalendarStay) => s.kind !== "closed"
+
+/**
+ * What a double booking is made of: website bookings, confirmed or pending.
+ * Airbnb stays never count: a guest who booked on Airbnb is often also
+ * entered here by hand, so an Airbnb "Reserved" stay on the same nights is
+ * the same guest, not a second one.
+ */
+export const countsForDoubleBooking = (s: CalendarStay) => s.kind === "website"
 
 /** Whether a stay keeps the nights from other guests: confirmed bookings and Airbnb. Pending bookings don't. */
 export const holdsNights = (s: CalendarStay) => s.kind !== "website" || s.status === "confirmed"
@@ -147,10 +155,10 @@ export interface DoubleBooking {
     nights: number
 }
 
-/** Pairs of stays with a guest that share a night in the same house. */
+/** Pairs of website bookings that share a night in the same house. */
 export function doubleBookings(stays: CalendarStay[]): DoubleBooking[] {
     const out: DoubleBooking[] = []
-    const guests = stays.filter(hasGuest).sort(compareStays)
+    const guests = stays.filter(countsForDoubleBooking).sort(compareStays)
     for (let i = 0; i < guests.length; i++) {
         for (let j = i + 1; j < guests.length; j++) {
             const a = guests[i]
@@ -164,11 +172,11 @@ export function doubleBookings(stays: CalendarStay[]): DoubleBooking[] {
     return out
 }
 
-/** How many stays with a guest each night has in a house, for nights with two or more. */
+/** How many website bookings each night has in a house, for nights with two or more. */
 export function clashNights(stays: CalendarStay[], house: string): Map<string, number> {
     const count = new Map<string, number>()
     for (const s of stays) {
-        if (s.house !== house || !hasGuest(s)) continue
+        if (s.house !== house || !countsForDoubleBooking(s)) continue
         for (const n of stayNights(s.checkIn, s.checkOut)) count.set(n, (count.get(n) ?? 0) + 1)
     }
     return new Map(Array.from(count).filter(([, c]) => c > 1))

@@ -109,9 +109,26 @@ test("two guests on the same night in one house is a double booking", () => {
     assert.deepEqual([found[0].first.id, found[0].second.id, found[0].from, found[0].to, found[0].nights], ["K", "J", "2026-12-30", "2027-01-01", 2])
 })
 
-test("a website stay and an Airbnb Reserved stay on the same night clash", () => {
-    const stays = build({ bookings: [booking("A", H23, "2026-12-20", "2026-12-23")], airbnb: { [H23]: [{ start: "2026-12-22", end: "2026-12-24", summary: "Reserved" }] } })
-    assert.equal(g.doubleBookings(stays).length, 1)
+test("an Airbnb Reserved stay on a website stay's nights is not a double booking (often the same guest, entered by hand)", () => {
+    const stays = build({ bookings: [booking("A", H23, "2026-12-20", "2026-12-23")], airbnb: { [H23]: [{ start: "2026-12-20", end: "2026-12-23", summary: "Reserved" }] } })
+    assert.equal(stays.length, 2)
+    assert.deepEqual(g.doubleBookings(stays), [])
+    assert.equal(g.clashNights(stays, H23).size, 0)
+})
+
+test("two Airbnb Reserved stays on the same night are not a double booking either", () => {
+    const stays = build({ airbnb: { [H23]: [{ start: "2026-12-20", end: "2026-12-23", summary: "Reserved" }, { start: "2026-12-21", end: "2026-12-24", summary: "Reserved" }] } })
+    assert.deepEqual(g.doubleBookings(stays), [])
+})
+
+test("still a double booking: two website bookings, confirmed and pending, with an Airbnb stay on the same nights too", () => {
+    const stays = build({
+        bookings: [booking("A", H23, "2026-12-20", "2026-12-23"), booking("B", H23, "2026-12-21", "2026-12-22", "pending")],
+        airbnb: { [H23]: [{ start: "2026-12-20", end: "2026-12-23", summary: "Reserved" }] },
+    })
+    const found = g.doubleBookings(stays)
+    assert.deepEqual(found.map((c) => [c.first.id, c.second.id]), [["A", "B"]])
+    assert.deepEqual(Array.from(g.clashNights(stays, H23)), [["2026-12-21", 2]])
 })
 
 test("a Not available block on a stay's nights is not a double booking", () => {
