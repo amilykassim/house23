@@ -14,6 +14,8 @@ export const colorOf = (house: string) => HOUSE_COLOR[house] ?? "#222222"
 /** The ring on "Not available" nights the website still sells */
 export const LOOK = "#E0A35A"
 const CLOSED = "#6A6A6A"
+/** The dot on free nights: 5.0:1 on white, 4.7:1 on the past days' grey */
+const FREE = "#1A7F4B"
 const HATCH = "repeating-linear-gradient(135deg, #E6E6E6 0 5px, #FFFFFF 5px 10px)"
 const label = (key: string) => format(parseISO(key), "MMM d")
 
@@ -145,9 +147,7 @@ function DayCell({
         : info.clash > 1
           ? "1px solid #F3C4BE"
           : "1px solid #E4E4E4"
-    let note = ""
-    if (!tight && manual) note = both ? `${info.blockedBy.join(" & ")} blocked` : "Blocked"
-    else if (!tight && info.free) note = both ? "Both free" : "Free"
+    const note = !tight && manual ? (both ? `${info.blockedBy.join(" & ")} blocked` : "Blocked") : ""
     let aria = format(parseISO(day), "EEE MMM d")
     if (isToday) aria += ", today"
     if (manual) aria += ", blocked by hand"
@@ -175,14 +175,10 @@ function DayCell({
             {info.clash > 1 && (
                 <span className="hidden sm:block absolute top-3 right-2.5 text-[11px] font-bold text-[#A1261A]">{info.clash} stays</span>
             )}
-            {note && (
-                // The Free note shows on phones too, smaller; the others stay desktop-only
-                <span
-                    className={`${manual ? "hidden sm:block text-xs font-bold text-foreground" : "block text-[10px] sm:text-xs text-muted-foreground"} absolute bottom-1.5 sm:bottom-2 left-1.5 sm:left-3 right-1 truncate`}
-                >
-                    {note}
-                </span>
-            )}
+            {/* A free night: a green dot in the top corner, the same on phones and desktop.
+                The corner is never a lock's or a clash's (a free night has neither), and bars stay below it. */}
+            {info.free && <span aria-hidden="true" data-free="" className="absolute top-3.5 right-2.5 sm:right-3 w-2 h-2 rounded-full" style={{ background: FREE }} />}
+            {note && <span className="hidden sm:block absolute bottom-2 left-3 right-1 truncate text-xs font-bold text-foreground">{note}</span>}
         </button>
     )
 }
