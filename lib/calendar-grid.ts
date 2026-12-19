@@ -49,7 +49,14 @@ export interface CalendarStay {
     status: string
     guestName: string | null
     guests: number | null
+    /** Airbnb stays: the event's own dates as "start:end", also when a closed event is drawn in pieces */
+    eventKey?: string
+    /** Website stays merged with an Airbnb reservation: that event's "start:end" */
+    linkedEvent?: string
 }
+
+/** How an Airbnb event is named in links and dismissals: its dates, "start:end". */
+export const eventKey = (start: string, end: string) => `${start}:${end}`
 
 /** "Airbnb (Not available)" closes nights; anything else ("Reserved") is a guest. */
 export function airbnbKind(summary: string): "reserved" | "closed" {
@@ -58,15 +65,24 @@ export function airbnbKind(summary: string): "reserved" | "closed" {
 
 /**
  * Every stay to draw for these houses. Cancelled bookings are left out.
- * An Airbnb "Not available" event whose nights are all blocked here already
- * (our own export link, sent back by Airbnb) is left out too, so a website
- * stay doesn't get a grey twin; one with any night we didn't block stays.
+ *
+ * An Airbnb "Not available" event is drawn only on its nights that are open
+ * here: nights blocked here or held by a confirmed booking are left out (our
+ * own export link, sent back by Airbnb), so a stay never gets a grey twin.
+ * What is left may be one piece or several; an event with nothing left is
+ * not drawn.
+ *
+ * An Airbnb "Reserved" event merged with a booking (`links`: event key to
+ * booking id, per house) is not drawn: the booking stands for it and carries
+ * `linkedEvent`. A link to a booking that is not drawn (cancelled, deleted,
+ * another house) is ignored, so the event shows again.
  */
 export function buildStays(args: {
     bookings: CalendarBooking[]
     airbnb: Record<string, AirbnbEvent[]>
     blocked: Record<string, Iterable<string>>
     houses: string[]
+    links?: Record<string, Record<string, string>>
 }): CalendarStay[] {
     const stays: CalendarStay[] = []
     for (const b of args.bookings) {
@@ -85,19 +101,46 @@ export function buildStays(args: {
         })
     }
     for (const house of args.houses) {
-        const blocked = new Set(args.blocked[house] ?? [])
+        // Nights already ours: blocked here, or held by a confirmed booking
+        const ours = new Set(args.blocked[house] ?? [])
+        for (const s of stays) if (s.house === house && s.kind === "website" && s.status === "confirmed") stayNights(s.checkIn, s.checkOut).forEach((n) => ours.add(n))
+        const houseLinks = args.links?.[house] ?? {}
         const seen = new Set<string>()
         for (const e of args.airbnb[house] ?? []) {
             if (!(e.end > e.start)) continue
             const kind = airbnbKind(e.summary)
-            const id = `airbnb:${house}:${e.start}:${e.end}`
-            if (seen.has(id)) continue
-            seen.add(id)
-            if (kind === "closed" && stayNights(e.start, e.end).every((n) => blocked.has(n))) continue
-            stays.push({ id, house, kind, checkIn: e.start, checkOut: e.end, status: kind, guestName: null, guests: null })
+            const key = eventKey(e.start, e.end)
+            if (seen.has(key)) continue
+            seen.add(key)
+            if (kind === "reserved") {
+                const linked = houseLinks[key] ? stays.find((s) => s.id === houseLinks[key] && s.house === house && s.kind === "website") : undefined
+                if (linked) {
+                    linked.linkedEvent = key
+                    continue
+                }
+                stays.push({ id: `airbnb:${house}:${e.start}:${e.end}`, house, kind, checkIn: e.start, checkOut: e.end, status: kind, guestName: null, guests: null, eventKey: key })
+                continue
+            }
+            for (const [start, end] of openRuns(stayNights(e.start, e.end), ours)) {
+                const id = `airbnb:${house}:${start}:${end}`
+                if (stays.some((s) => s.id === id)) continue
+                stays.push({ id, house, kind, checkIn: start, checkOut: end, status: kind, guestName: null, guests: null, eventKey: key })
+            }
         }
     }
     return stays.sort(compareStays)
+}
+
+/** Runs of consecutive nights not in `taken`, as [first night, day after the last]. */
+function openRuns(nights: string[], taken: ReadonlySet<string>): [string, string][] {
+    const runs: [string, string][] = []
+    for (const n of nights) {
+        if (taken.has(n)) continue
+        const last = runs[runs.length - 1]
+        if (last && last[1] === n) last[1] = addDays(n, 1)
+        else runs.push([n, addDays(n, 1)])
+    }
+    return runs
 }
 
 export function compareStays(a: CalendarStay, b: CalendarStay): number {
@@ -110,12 +153,12 @@ export function compareStays(a: CalendarStay, b: CalendarStay): number {
 export const hasGuest = (s: CalendarStay) => s.kind !== "closed"
 
 /**
- * What a double booking is made of: website bookings, confirmed or pending.
- * Airbnb stays never count: a guest who booked on Airbnb is often also
- * entered here by hand, so an Airbnb "Reserved" stay on the same nights is
- * the same guest, not a second one.
+ * What a double booking is made of: website bookings (confirmed or pending)
+ * and Airbnb "Reserved" stays not merged with a booking. "Not available"
+ * nights never count: nobody is staying. Two Airbnb stays together don't
+ * count either (see doubleBookings).
  */
-export const countsForDoubleBooking = (s: CalendarStay) => s.kind === "website"
+export const countsForDoubleBooking = (s: CalendarStay) => s.kind === "website" || s.kind === "reserved"
 
 /** Whether a stay keeps the nights from other guests: confirmed bookings and Airbnb. Pending bookings don't. */
 export const holdsNights = (s: CalendarStay) => s.kind !== "website" || s.status === "confirmed"
@@ -155,7 +198,10 @@ export interface DoubleBooking {
     nights: number
 }
 
-/** Pairs of website bookings that share a night in the same house. */
+/**
+ * Pairs of stays that share a night in the same house: two website bookings,
+ * or a website booking and an Airbnb reservation not merged with it.
+ */
 export function doubleBookings(stays: CalendarStay[]): DoubleBooking[] {
     const out: DoubleBooking[] = []
     const guests = stays.filter(countsForDoubleBooking).sort(compareStays)
@@ -164,6 +210,8 @@ export function doubleBookings(stays: CalendarStay[]): DoubleBooking[] {
             const a = guests[i]
             const b = guests[j]
             if (a.house !== b.house) continue
+            // Airbnb doesn't sell a night twice; two of its events together are not ours to resolve
+            if (a.kind === "reserved" && b.kind === "reserved") continue
             const from = a.checkIn > b.checkIn ? a.checkIn : b.checkIn
             const to = a.checkOut < b.checkOut ? a.checkOut : b.checkOut
             if (from < to) out.push({ house: a.house, first: a, second: b, from, to, nights: daysBetween(from, to) })
@@ -172,14 +220,30 @@ export function doubleBookings(stays: CalendarStay[]): DoubleBooking[] {
     return out
 }
 
-/** How many website bookings each night has in a house, for nights with two or more. */
+/** How many stays each double-booked night of a house has, for nights with two or more. */
 export function clashNights(stays: CalendarStay[], house: string): Map<string, number> {
-    const count = new Map<string, number>()
-    for (const s of stays) {
-        if (s.house !== house || !countsForDoubleBooking(s)) continue
-        for (const n of stayNights(s.checkIn, s.checkOut)) count.set(n, (count.get(n) ?? 0) + 1)
+    const who = new Map<string, Set<string>>()
+    for (const c of doubleBookings(stays)) {
+        if (c.house !== house) continue
+        for (const n of stayNights(c.from, c.to)) who.set(n, new Set([...Array.from(who.get(n) ?? []), c.first.id, c.second.id]))
     }
-    return new Map(Array.from(count).filter(([, c]) => c > 1))
+    return new Map(Array.from(who).map(([n, ids]) => [n, ids.size]))
+}
+
+/** A double booking that is a website booking and an Airbnb reservation: one the merge card can resolve. */
+export function mergePair(c: DoubleBooking): { booking: CalendarStay; event: CalendarStay } | null {
+    if (c.first.kind === "website" && c.second.kind === "reserved") return { booking: c.first, event: c.second }
+    if (c.first.kind === "reserved" && c.second.kind === "website") return { booking: c.second, event: c.first }
+    return null
+}
+
+/**
+ * Whether a "Not available" piece needs a look: nights closed on Airbnb that
+ * the website still sells (every piece drawn is such nights), from today on,
+ * unless the event was left open on purpose (`dismissed` event keys).
+ */
+export function needsLook(stay: CalendarStay, today: string, dismissed: ReadonlySet<string>): boolean {
+    return stay.kind === "closed" && stay.checkOut > today && !dismissed.has(stay.eventKey ?? eventKey(stay.checkIn, stay.checkOut))
 }
 
 /** The weeks (Sunday first) that show `month` ("yyyy-MM"). */

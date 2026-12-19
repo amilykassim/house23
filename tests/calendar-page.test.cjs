@@ -187,20 +187,23 @@ test("bar labels: guest and party, pending, Airbnb Reserved and Not available", 
     assert.deepEqual(list.map(stayLabel), ["Aline + 2", "Bruno · Pending", "Airbnb · Reserved", "Airbnb · Not available"])
 })
 
-test("Both houses: each bar starts with its house and takes its colour; one house: all bars #222222", () => {
+test("Both houses: each bar starts with its house; House 23 is blue, House 22 orange, in one-house view too", () => {
     const list = stays([booking("A", H23, "2026-12-03", "2026-12-05", "confirmed", "Aline"), booking("B", H22, "2026-12-03", "2026-12-05", "confirmed", "Bruno")])
-    const bothHtml = renderMonth({ stays: list, both: true })
-    assert.ok(bothHtml.includes("23 · Aline"))
-    assert.ok(bothHtml.includes("22 · Bruno"))
-    assert.ok(/background:#8A6A55/.test(bothHtml.replace(/\s/g, "")))
-    const oneHtml = renderMonth({ stays: list.filter((s) => s.house === H22) })
+    const bothHtml = renderMonth({ stays: list, both: true }).replace(/\s/g, "")
+    assert.ok(bothHtml.includes("23·Aline"))
+    assert.ok(bothHtml.includes("22·Bruno"))
+    assert.ok(bothHtml.includes("background:#1F6FCC"))
+    assert.ok(bothHtml.includes("background:#C2410C"))
+    assert.ok(!/#222222;color:#FFFFFF|#8A6A55/.test(bothHtml))
+    const oneHtml = renderMonth({ stays: list.filter((s) => s.house === H22) }).replace(/\s/g, "")
     assert.ok(oneHtml.includes(">Bruno<"))
-    assert.ok(!/#8A6A55/.test(oneHtml))
+    assert.ok(oneHtml.includes("background:#C2410C"))
+    assert.ok(!/#8A6A55|background:#222222/.test(oneHtml))
 })
 
 test("a pending bar is white with a dashed outline", () => {
     const html = renderMonth({ stays: stays([booking("P", H23, "2026-12-09", "2026-12-11", "pending", "Bruno")]) })
-    assert.ok(/background:#FFFFFF;color:#222222;border:2px dashed #222222/.test(html))
+    assert.ok(/background:#FFFFFF;color:#1F6FCC;border:2px dashed #1F6FCC/.test(html))
 })
 
 test("a stay past the month's end says where it continues to", () => {
@@ -260,4 +263,28 @@ test("Both houses: a hand block reads '23 blocked' and open nights 'Both free'",
 test("open nights show no price", () => {
     const html = renderMonth({ stays: [] })
     assert.ok(!/RWF/.test(html))
+})
+
+test("a booking merged with Airbnb shows the house mark and says so; a Not available bar that needs a look gets the amber ring", () => {
+    const list = g.buildStays({
+        bookings: [booking("A", H23, "2026-12-19", "2026-12-26", "confirmed", "Aline")],
+        airbnb: { [H23]: [{ start: "2026-12-19", end: "2026-12-26", summary: "Reserved" }], [H22]: [{ start: "2026-12-27", end: "2026-12-30", summary: "Airbnb (Not available)" }] },
+        blocked: {},
+        houses: [H23, H22],
+        links: { [H23]: { "2026-12-19:2026-12-26": "A" } },
+    })
+    const month = "2026-12"
+    const html = renderToStaticMarkup(
+        React.createElement(CalendarMonth, {
+            month, weeks: g.monthWeeks(month), today: "2026-12-19", stays: list, lanes: g.assignLanes(list), houseOrder: [H23, H22], both: true,
+            shortName: (h) => h.replace("house-", ""), blockMode: false, selectedId: null, clashing: new Set(),
+            attention: new Set(["airbnb:house-22:2026-12-27:2026-12-30"]),
+            cell: () => ({ blockedBy: [], clash: 0, bothFree: false, pickable: false, picked: false, pickedBlocked: false }),
+            onPickStay: () => {}, onPickNight: () => {},
+        })
+    )
+    assert.ok(html.includes("merged with an Airbnb reservation"))
+    assert.ok(!html.includes("Airbnb · Reserved"))
+    assert.ok(html.includes("still open on the website"))
+    assert.ok(html.includes("0 0 0 4px #E0A35A"))
 })

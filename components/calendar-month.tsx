@@ -7,8 +7,12 @@ import { weekBars, type CalendarStay, type WeekBar } from "@/lib/calendar-grid"
 // The admin Calendar's month: day cells, with each stay drawn as a bar from
 // the middle of its check-in day to the middle of its checkout day.
 
-export const HOUSE_COLOR: Record<string, string> = { "house-23": "#222222", "house-22": "#8A6A55" }
+// The houses' blue and orange, as on the Dashboard (components/earnings-insights.tsx),
+// a shade deeper so white names on the bars stay readable (4.5:1 or more)
+export const HOUSE_COLOR: Record<string, string> = { "house-23": "#1F6FCC", "house-22": "#C2410C" }
 export const colorOf = (house: string) => HOUSE_COLOR[house] ?? "#222222"
+/** The ring on "Not available" nights the website still sells */
+export const LOOK = "#E0A35A"
 const CLOSED = "#6A6A6A"
 const HATCH = "repeating-linear-gradient(135deg, #E6E6E6 0 5px, #FFFFFF 5px 10px)"
 const label = (key: string) => format(parseISO(key), "MMM d")
@@ -45,6 +49,7 @@ export function CalendarMonth({
     blockMode,
     selectedId,
     clashing,
+    attention,
     cell,
     onPickStay,
     onPickNight,
@@ -61,6 +66,8 @@ export function CalendarMonth({
     selectedId: string | null
     /** Stays that share a night with another guest */
     clashing: ReadonlySet<string>
+    /** "Not available" stays on nights the website still sells */
+    attention?: ReadonlySet<string>
     cell: (day: string) => CellInfo
     onPickStay: (stay: CalendarStay) => void
     onPickNight: (day: string) => void
@@ -92,6 +99,7 @@ export function CalendarMonth({
                                 shortName={shortName}
                                 selected={!blockMode && bar.stay.id === selectedId}
                                 warn={clashing.has(bar.stay.id)}
+                                look={attention?.has(bar.stay.id) ?? false}
                                 faded={blockMode}
                                 onPick={onPickStay}
                             />
@@ -178,6 +186,7 @@ function StayBar({
     shortName,
     selected,
     warn,
+    look,
     faded,
     onPick,
 }: {
@@ -187,17 +196,18 @@ function StayBar({
     shortName: (house: string) => string
     selected: boolean
     warn: boolean
+    look: boolean
     faded: boolean
     onPick: (stay: CalendarStay) => void
 }) {
     const { stay } = bar
     const pending = stay.kind === "website" && stay.status === "pending"
-    const color = stay.kind === "closed" ? CLOSED : both ? colorOf(stay.house) : "#222222"
+    const color = stay.kind === "closed" ? CLOSED : colorOf(stay.house)
     const h = tight ? 24 : 36
     const top = tight ? 36 + bar.slot * 28 : 40
     const r = `${h / 2}px`
     const name = `${both ? `${shortName(stay.house)} · ` : ""}${stayLabel(stay)}${bar.continuesTo ? ` → ${label(bar.continuesTo)}` : ""}`
-    const aria = `${shortName(stay.house) ? `House ${shortName(stay.house)}: ` : ""}${stayLabel(stay)}, ${label(stay.checkIn)} to ${label(stay.checkOut)}${warn ? ", overlaps another stay" : ""}`
+    const aria = `${shortName(stay.house) ? `House ${shortName(stay.house)}: ` : ""}${stayLabel(stay)}, ${label(stay.checkIn)} to ${label(stay.checkOut)}${stay.linkedEvent ? ", merged with an Airbnb reservation" : ""}${warn ? ", overlaps another stay" : ""}${look ? ", still open on the website" : ""}`
     return (
         <button
             type="button"
@@ -215,7 +225,7 @@ function StayBar({
                 background: pending ? "#FFFFFF" : color,
                 color: pending ? color : "#FFFFFF",
                 border: `2px ${pending ? "dashed" : "solid"} ${color}`,
-                boxShadow: selected ? "0 0 0 3px #FFFFFF, 0 0 0 5px #B8473F" : "none",
+                boxShadow: selected ? "0 0 0 3px #FFFFFF, 0 0 0 5px #B8473F" : look ? `0 0 0 2px #FFFFFF, 0 0 0 4px ${LOOK}` : "none",
                 opacity: faded ? 0.3 : 1,
                 pointerEvents: faded ? "none" : "auto",
                 fontSize: tight ? 12 : 13,
@@ -228,6 +238,7 @@ function StayBar({
                 {stay.kind === "website" ? (stay.guestName ?? "?").trim().charAt(0).toUpperCase() : <Home aria-hidden="true" className="h-3 w-3" strokeWidth={2.8} />}
             </span>
             <span className="min-w-0 truncate">{name}</span>
+            {stay.linkedEvent && <Home aria-hidden="true" className="shrink-0 h-3 w-3" strokeWidth={2.8} />}
             {warn && (
                 <span aria-hidden="true" className="shrink-0 ml-auto w-[18px] h-[18px] rounded-full bg-[#C13515] text-white text-xs font-extrabold flex items-center justify-center">
                     !

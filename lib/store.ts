@@ -98,6 +98,15 @@ export async function setBookingStay(
     return rows.length > 0 ? toBooking(rows[0]) : null
 }
 
+/** Set the guest's name and party size. Null when the booking does not exist. */
+export async function setBookingGuest(id: string, guest: Pick<Booking, "guestName" | "guests">, tx: Db = db): Promise<Booking | null> {
+    const { rows } = await tx.query(
+        `UPDATE bookings SET guest_name = $2, guests = $3 WHERE id = $1 RETURNING ${BOOKING_COLUMNS}`,
+        [id, guest.guestName, guest.guests]
+    )
+    return rows.length > 0 ? toBooking(rows[0]) : null
+}
+
 /** Remove a booking. Returns it, or null when it does not exist. */
 export async function deleteBooking(id: string, tx: Db = db): Promise<Booking | null> {
     const { rows } = await tx.query(`DELETE FROM bookings WHERE id = $1 RETURNING ${BOOKING_COLUMNS}`, [id])
@@ -328,7 +337,7 @@ export async function setStipendMonth(month: string, amountRwf: number | null, t
 
 // ── Per-house settings ────────────────────────────────────────
 
-export type HouseSettingKey = "prices" | "photo-order" | "photo-categories" | "calendar-config" | "feed-reads"
+export type HouseSettingKey = "prices" | "photo-order" | "photo-categories" | "calendar-config" | "feed-reads" | "airbnb-links"
 
 /** One setting for every house that has it: { "house-23": value, ... } */
 export async function getHouseSettings<T>(key: HouseSettingKey, tx: Db = db): Promise<Record<string, T>> {
@@ -339,6 +348,18 @@ export async function getHouseSettings<T>(key: HouseSettingKey, tx: Db = db): Pr
 export async function getHouseSetting<T>(key: HouseSettingKey, house: string, tx: Db = db): Promise<T | undefined> {
     const { rows } = await tx.query(`SELECT value FROM house_settings WHERE key = $1 AND house = $2`, [key, house])
     return rows[0]?.value
+}
+
+/**
+ * Read, change and save one house setting with its row locked, so two
+ * changes at once don't overwrite each other. Use inside a transaction.
+ */
+export async function updateHouseSetting<T>(key: HouseSettingKey, house: string, change: (value: T | undefined) => T, tx: Db): Promise<T> {
+    await tx.query(`INSERT INTO house_settings (key, house, value) VALUES ($1, $2, 'null'::jsonb) ON CONFLICT (key, house) DO NOTHING`, [key, house])
+    const { rows } = await tx.query(`SELECT value FROM house_settings WHERE key = $1 AND house = $2 FOR UPDATE`, [key, house])
+    const next = change(rows[0]?.value ?? undefined)
+    await setHouseSetting(key, house, next, tx)
+    return next
 }
 
 export async function setHouseSetting(key: HouseSettingKey, house: string, value: unknown, tx: Db = db): Promise<void> {

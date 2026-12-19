@@ -326,12 +326,17 @@ export async function PATCH(request: NextRequest) {
         return changeBookingDates(request, body)
     }
     const { id, status, rejectionReason } = body as { id: string; status: Booking["status"]; rejectionReason?: string }
+    // silent: no email to the guest (the Calendar resolving an Airbnb double booking). Admin only.
+    const silent = body?.silent === true
 
     if (!id || !["pending", "confirmed", "cancelled"].includes(status)) {
         return NextResponse.json(
             { error: "Missing id or status" },
             { status: 400 }
         )
+    }
+    if (silent && !(await isAdminRequest(request))) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
     const booking = await transaction(async (tx) => {
@@ -361,7 +366,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     // Send email notifications (non-blocking)
-    if (booking.guestEmail) {
+    if (booking.guestEmail && !silent) {
         const emailData = {
             guestName: booking.guestName,
             guestEmail: booking.guestEmail,

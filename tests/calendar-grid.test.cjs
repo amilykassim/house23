@@ -109,11 +109,12 @@ test("two guests on the same night in one house is a double booking", () => {
     assert.deepEqual([found[0].first.id, found[0].second.id, found[0].from, found[0].to, found[0].nights], ["K", "J", "2026-12-30", "2027-01-01", 2])
 })
 
-test("an Airbnb Reserved stay on a website stay's nights is not a double booking (often the same guest, entered by hand)", () => {
+test("an Airbnb Reserved stay on a website stay's nights is a double booking until they are merged", () => {
     const stays = build({ bookings: [booking("A", H23, "2026-12-20", "2026-12-23")], airbnb: { [H23]: [{ start: "2026-12-20", end: "2026-12-23", summary: "Reserved" }] } })
     assert.equal(stays.length, 2)
-    assert.deepEqual(g.doubleBookings(stays), [])
-    assert.equal(g.clashNights(stays, H23).size, 0)
+    const found = g.doubleBookings(stays)
+    assert.deepEqual(found.map((c) => [c.first.id, c.second.id, c.from, c.to, c.nights]), [["A", "airbnb:house-23:2026-12-20:2026-12-23", "2026-12-20", "2026-12-23", 3]])
+    assert.deepEqual(Array.from(g.clashNights(stays, H23)), [["2026-12-20", 2], ["2026-12-21", 2], ["2026-12-22", 2]])
 })
 
 test("two Airbnb Reserved stays on the same night are not a double booking either", () => {
@@ -121,14 +122,18 @@ test("two Airbnb Reserved stays on the same night are not a double booking eithe
     assert.deepEqual(g.doubleBookings(stays), [])
 })
 
-test("still a double booking: two website bookings, confirmed and pending, with an Airbnb stay on the same nights too", () => {
+test("two website bookings, confirmed and pending, with an Airbnb stay on the same nights: every pair with a website booking", () => {
     const stays = build({
         bookings: [booking("A", H23, "2026-12-20", "2026-12-23"), booking("B", H23, "2026-12-21", "2026-12-22", "pending")],
         airbnb: { [H23]: [{ start: "2026-12-20", end: "2026-12-23", summary: "Reserved" }] },
     })
     const found = g.doubleBookings(stays)
-    assert.deepEqual(found.map((c) => [c.first.id, c.second.id]), [["A", "B"]])
-    assert.deepEqual(Array.from(g.clashNights(stays, H23)), [["2026-12-21", 2]])
+    assert.deepEqual(found.map((c) => [c.first.id, c.second.id]), [
+        ["A", "airbnb:house-23:2026-12-20:2026-12-23"],
+        ["A", "B"],
+        ["airbnb:house-23:2026-12-20:2026-12-23", "B"],
+    ])
+    assert.deepEqual(Array.from(g.clashNights(stays, H23)), [["2026-12-20", 2], ["2026-12-21", 3], ["2026-12-22", 2]])
 })
 
 test("a Not available block on a stay's nights is not a double booking", () => {
@@ -303,4 +308,87 @@ test("nights taken in a month: blocked and Airbnb nights, each once", () => {
     assert.equal(g.nightsTaken("2026-12", ["2026-12-01", "2026-12-02", "2027-01-01"], ["2026-12-02", "2026-12-03"]), 3)
     assert.equal(g.daysInMonth("2026-12"), 31)
     assert.equal(g.daysInMonth("2028-02"), 29)
+})
+
+// --- Airbnb double bookings and merges (the Calendar's merge card) ---
+
+const RES = (start, end) => ({ start, end, summary: "Reserved" })
+const NA = (start, end) => ({ start, end, summary: "Airbnb (Not available)" })
+const buildL = (args, links) => g.buildStays({ bookings: [], airbnb: {}, blocked: {}, houses: [H23, H22], ...args, links })
+
+test("a pending website booking and an Airbnb Reserved stay on the same night are a double booking too", () => {
+    const stays = build({ bookings: [booking("P", H23, "2026-12-20", "2026-12-22", "pending")], airbnb: { [H23]: [RES("2026-12-21", "2026-12-23")] } })
+    assert.deepEqual(g.doubleBookings(stays).map((c) => [c.first.id, c.second.id, c.nights]), [["P", "airbnb:house-23:2026-12-21:2026-12-23", 1]])
+})
+
+test("a merged Airbnb reservation is not drawn: the booking stands for it, carries the link, and there is no clash", () => {
+    const stays = buildL({ bookings: [booking("A", H23, "2026-12-18", "2026-12-26")], airbnb: { [H23]: [RES("2026-12-19", "2026-12-26")] } }, { [H23]: { "2026-12-19:2026-12-26": "A" } })
+    assert.deepEqual(ids(stays), ["A"])
+    assert.equal(stays[0].linkedEvent, "2026-12-19:2026-12-26")
+    assert.deepEqual(g.doubleBookings(stays), [])
+    assert.equal(g.clashNights(stays, H23).size, 0)
+})
+
+test("a link is ignored when its booking isn't drawn (cancelled), or is in the other house: the reservation shows again", () => {
+    const cancelled = buildL({ bookings: [booking("A", H23, "2026-12-19", "2026-12-26", "cancelled")], airbnb: { [H23]: [RES("2026-12-19", "2026-12-26")] } }, { [H23]: { "2026-12-19:2026-12-26": "A" } })
+    assert.deepEqual(ids(cancelled), ["airbnb:house-23:2026-12-19:2026-12-26"])
+    const other = buildL({ bookings: [booking("B", H22, "2026-12-19", "2026-12-26")], airbnb: { [H23]: [RES("2026-12-19", "2026-12-26")] } }, { [H23]: { "2026-12-19:2026-12-26": "B" } })
+    assert.deepEqual(ids(other).sort(), ["B", "airbnb:house-23:2026-12-19:2026-12-26"])
+    assert.equal(other.find((s) => s.id === "B").linkedEvent, undefined)
+})
+
+test("if Airbnb moves a merged stay, its dates no longer match the link: the clash comes back", () => {
+    const stays = buildL({ bookings: [booking("A", H23, "2026-12-19", "2026-12-26")], airbnb: { [H23]: [RES("2026-12-20", "2026-12-26")] } }, { [H23]: { "2026-12-19:2026-12-26": "A" } })
+    assert.equal(stays.length, 2)
+    assert.equal(g.doubleBookings(stays).length, 1)
+})
+
+test("a link only hides Reserved events, never Not available nights", () => {
+    const stays = buildL({ bookings: [booking("P", H23, "2026-12-19", "2026-12-21", "pending")], airbnb: { [H23]: [NA("2026-12-22", "2026-12-24")] } }, { [H23]: { "2026-12-22:2026-12-24": "P" } })
+    assert.deepEqual(ids(stays), ["P", "airbnb:house-23:2026-12-22:2026-12-24"])
+})
+
+test("merge pair: a website booking and an Airbnb reservation, either order; two bookings are not one", () => {
+    const stays = build({ bookings: [booking("A", H23, "2026-12-20", "2026-12-23"), booking("B", H23, "2026-12-21", "2026-12-22")], airbnb: { [H23]: [RES("2026-12-19", "2026-12-21")] } })
+    const pairs = g.doubleBookings(stays).map(g.mergePair)
+    assert.deepEqual(pairs.map((p) => p && [p.booking.id, p.event.id]), [["A", "airbnb:house-23:2026-12-19:2026-12-21"], null])
+})
+
+test("Not available: nights blocked here or held by a confirmed booking are left out; the rest is drawn, keeping the event's key", () => {
+    const stays = build({
+        bookings: [booking("C", H22, "2026-12-25", "2026-12-28")],
+        airbnb: { [H22]: [NA("2026-12-26", "2027-01-01")] },
+    })
+    // Dec 26 and 27 are C's (confirmed, not even blocked here): only Dec 28 → Jan 1 shows
+    const closed = stays.filter((s) => s.kind === "closed")
+    assert.deepEqual(closed.map((s) => [s.id, s.checkIn, s.checkOut, s.eventKey]), [["airbnb:house-22:2026-12-28:2027-01-01", "2026-12-28", "2027-01-01", "2026-12-26:2027-01-01"]])
+})
+
+test("Not available: a pending booking's nights are not ours yet, so they stay grey; a blocked night in the middle splits the bar", () => {
+    const pending = build({ bookings: [booking("P", H23, "2026-12-20", "2026-12-22", "pending")], airbnb: { [H23]: [NA("2026-12-20", "2026-12-22")] } })
+    assert.deepEqual(pending.filter((s) => s.kind === "closed").map((s) => [s.checkIn, s.checkOut]), [["2026-12-20", "2026-12-22"]])
+    const split = build({ airbnb: { [H23]: [NA("2026-12-20", "2026-12-25")] }, blocked: { [H23]: ["2026-12-22"] } })
+    assert.deepEqual(split.map((s) => [s.checkIn, s.checkOut, s.eventKey]), [
+        ["2026-12-20", "2026-12-22", "2026-12-20:2026-12-25"],
+        ["2026-12-23", "2026-12-25", "2026-12-20:2026-12-25"],
+    ])
+})
+
+test("needs a look: Not available nights from today on, unless left open on purpose; never a past piece or a guest", () => {
+    const stays = build({ airbnb: { [H23]: [NA("2026-12-10", "2026-12-12"), NA("2026-12-20", "2026-12-23"), RES("2026-12-24", "2026-12-26")] } })
+    const today = "2026-12-19"
+    const look = (dismissed = []) => stays.filter((s) => g.needsLook(s, today, new Set(dismissed))).map((s) => s.id)
+    assert.deepEqual(look(), ["airbnb:house-23:2026-12-20:2026-12-23"])
+    assert.deepEqual(look(["2026-12-20:2026-12-23"]), [])
+    // Under way today counts; one that ended today doesn't
+    const now = build({ airbnb: { [H23]: [NA("2026-12-18", "2026-12-20"), NA("2026-12-15", "2026-12-19")] } })
+    assert.deepEqual(now.filter((s) => g.needsLook(s, today, new Set())).map((s) => s.id), ["airbnb:house-23:2026-12-18:2026-12-20"])
+})
+
+test("buildStays without links draws as before: Reserved shown, untouched Not available whole", () => {
+    const stays = build({ airbnb: { [H23]: [RES("2026-12-01", "2026-12-03"), NA("2026-12-05", "2026-12-07")] } })
+    assert.deepEqual(stays.map((s) => [s.id, s.kind, s.checkIn, s.checkOut]), [
+        ["airbnb:house-23:2026-12-01:2026-12-03", "reserved", "2026-12-01", "2026-12-03"],
+        ["airbnb:house-23:2026-12-05:2026-12-07", "closed", "2026-12-05", "2026-12-07"],
+    ])
 })

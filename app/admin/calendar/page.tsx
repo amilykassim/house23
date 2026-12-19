@@ -21,7 +21,9 @@ import {
     defaultStay,
     doubleBookings,
     isPickable,
+    mergePair,
     monthWeeks,
+    needsLook,
     nightsTaken,
     previousStay,
     splitPicked,
@@ -35,7 +37,9 @@ import { SegmentedControl } from "@/components/segmented-control"
 import { Collapse, Skeleton, rise, undoable } from "@/components/admin-motion"
 import { AdminModal } from "@/components/admin-modal"
 import { BookingDetails, useBookingActions, type Booking } from "@/components/booking-details"
-import { CalendarMonth, colorOf, stayLabel, type CellInfo } from "@/components/calendar-month"
+import { CalendarMonth, LOOK, colorOf, stayLabel, type CellInfo } from "@/components/calendar-month"
+import { ClosedCard, MergeCard } from "@/components/airbnb-clash-card"
+import { cancelBookingSilently, postDismiss, postMerge, postUnlink, readAirbnbLinks, type HouseLinks, type MergeRequest } from "@/lib/airbnb-merge"
 
 const BOTH = "both"
 const HOUSES = houses.map((h) => h.slug)
@@ -84,6 +88,10 @@ export default function AdminCalendarPage() {
     // The imported Airbnb events, folded away until asked for
     const [eventsOpen, setEventsOpen] = useState(false)
     const [origin, setOrigin] = useState("")
+    // Airbnb reservations merged with a booking, and "Not available" nights left open, per house
+    const [links, setLinks] = useState<Record<string, HouseLinks>>({})
+    // The card open on an Airbnb stay that needs a decision
+    const [resolving, setResolving] = useState<{ kind: "merge"; bookingId: string; eventId: string } | { kind: "closed"; stayId: string } | null>(null)
 
     const both = view === BOTH
     const shown = both ? HOUSES : [view]
@@ -112,11 +120,18 @@ export default function AdminCalendarPage() {
         for (const [h, reads] of results) setHouse(h, { reads })
     }, [])
 
+    // A failed read keeps what was shown; with nothing read yet, no event is merged
+    const loadLinks = useCallback(async () => {
+        try {
+            setLinks(await readAirbnbLinks(fetch))
+        } catch {}
+    }, [])
+
     useEffect(() => {
         setOrigin(window.location.origin)
         loadBookings<Booking>().then(setBookings).catch(() => {})
-        Promise.all([loadBlocked(), loadAirbnb(), loadReads()]).finally(() => setLoading(false))
-    }, [loadBlocked, loadAirbnb, loadReads])
+        Promise.all([loadBlocked(), loadAirbnb(), loadReads(), loadLinks()]).finally(() => setLoading(false))
+    }, [loadBlocked, loadAirbnb, loadReads, loadLinks])
 
     // No background refresh here: an open admin tab would keep the database
     // awake. "Sync now" re-reads blocked dates and Airbnb on demand.
@@ -124,7 +139,7 @@ export default function AdminCalendarPage() {
         setSyncing(true)
         setMessage(null)
         try {
-            await Promise.all([loadBlocked(), loadAirbnb(), loadReads()])
+            await Promise.all([loadBlocked(), loadAirbnb(), loadReads(), loadLinks()])
             setMessage({ type: "success", text: "Airbnb calendar synced successfully" })
         } catch {
             setMessage({ type: "error", text: "Failed to sync with Airbnb" })
@@ -149,13 +164,19 @@ export default function AdminCalendarPage() {
                 airbnb: Object.fromEntries(HOUSES.map((h) => [h, data[h]?.airbnb?.events ?? []])),
                 blocked: blockedOf,
                 houses: HOUSES,
+                links: Object.fromEntries(HOUSES.map((h) => [h, links[h]?.links ?? {}])),
             }),
-        [bookings, data, blockedOf]
+        [bookings, data, blockedOf, links]
     )
     const stays = useMemo(() => allStays.filter((s) => shown.includes(s.house)), [allStays, shown])
     const lanes = useMemo(() => assignLanes(allStays), [allStays])
     const clashes = useMemo(() => doubleBookings(stays), [stays])
     const clashing = useMemo(() => new Set(clashes.flatMap((c) => [c.first.id, c.second.id])), [clashes])
+    const merges = useMemo(() => clashes.map(mergePair).filter((p): p is NonNullable<typeof p> => p !== null), [clashes])
+    const attention = useMemo(
+        () => new Set(stays.filter((s) => needsLook(s, todayKey, new Set(links[s.house]?.dismissed ?? []))).map((s) => s.id)),
+        [stays, todayKey, links]
+    )
     const clashMaps = useMemo(() => Object.fromEntries(shown.map((h) => [h, clashNights(stays, h)])), [stays, shown])
     const heldByBooking = useMemo(() => Object.fromEntries(HOUSES.map((h) => [h, bookedNights(allStays, h)])), [allStays])
     const blockedSet = useMemo(() => Object.fromEntries(HOUSES.map((h) => [h, new Set(blockedOf[h])])), [blockedOf])
@@ -203,6 +224,15 @@ export default function AdminCalendarPage() {
             setMonthDir(first.slice(0, 7) > month ? "next" : "prev")
             setMonth(first.slice(0, 7))
         }
+    }
+
+    // A stay that needs a decision opens its card; any stay shows in the panel
+    const mergeOf = (stay: CalendarStay) => merges.find((m) => m.booking.id === stay.id || m.event.id === stay.id) ?? null
+    const pickStay = (stay: CalendarStay) => {
+        setSelectedId(stay.id)
+        const m = mergeOf(stay)
+        if (m) setResolving({ kind: "merge", bookingId: m.booking.id, eventId: m.event.id })
+        else if (attention.has(stay.id)) setResolving({ kind: "closed", stayId: stay.id })
     }
 
     // --- Block dates ---
@@ -290,6 +320,62 @@ export default function AdminCalendarPage() {
     }
     const modal = modalBooking ? bookings.find((b) => b.id === modalBooking) ?? null : null
 
+    // --- Airbnb stays that need a decision (no email goes to the guest from any of these) ---
+
+    const replaceBooking = (b: Booking) => setBookings((prev) => prev.map((x) => (x.id === b.id ? b : x)))
+    const mergeNow = async (request: MergeRequest) => {
+        const res = await postMerge<Booking>(fetch, request)
+        replaceBooking(res.booking)
+        setLinks((prev) => ({ ...prev, [res.house]: res.links }))
+        setResolving(null)
+        setSelectedId(res.booking.id)
+        void loadBlocked()
+        toast.success("Merged into one booking", {
+            description: `${res.booking.guestName} · ${dayLabel(res.booking.checkIn)} → ${dayLabel(res.booking.checkOut)}. No email was sent to the guest.`,
+        })
+    }
+    const cancelOurs = async (id: string) => {
+        const res = await cancelBookingSilently<Booking>(fetch, id)
+        replaceBooking(res.booking)
+        setResolving(null)
+        void loadBlocked()
+        toast.success("Website booking cancelled", { description: `${res.booking.guestName}'s nights are open again. No email was sent to the guest.` })
+    }
+    const unlink = async (house: string, bookingId: string) => {
+        try {
+            const res = await postUnlink(fetch, house, bookingId)
+            setLinks((prev) => ({ ...prev, [res.house]: res.links }))
+            toast.success("Unlinked from Airbnb", { description: "The Airbnb reservation shows on its own again." })
+        } catch {
+            toast.error("Couldn't unlink", { description: "Nothing was changed. Try again." })
+        }
+    }
+    const closeNights = async (house: string, nights: string[]) => {
+        const next = await postBlockedDates(fetch, house, nights, "block")
+        setHouse(house, { blocked: next })
+        setResolving(null)
+        toast.success(`Closed ${plural(nights.length, "night")} on the website`, { description: `${houseName(house)}. Airbnb already has them closed.` })
+    }
+    const leaveOpen = async (house: string, key: string) => {
+        const res = await postDismiss(fetch, house, key, true)
+        setLinks((prev) => ({ ...prev, [res.house]: res.links }))
+        setResolving(null)
+        toast.success("Left open on the website", {
+            description: "The grey bar stays. We won't ask again about these nights.",
+            action: {
+                label: "Undo",
+                onClick: () =>
+                    postDismiss(fetch, house, key, false).then(
+                        (r) => setLinks((prev) => ({ ...prev, [r.house]: r.links })),
+                        () => toast.error("Couldn't undo", { description: "Try again." })
+                    ),
+            },
+        })
+    }
+    const mergeOpen = resolving?.kind === "merge" ? merges.find((m) => m.booking.id === resolving.bookingId && m.event.id === resolving.eventId) ?? null : null
+    const mergeBooking = mergeOpen ? bookings.find((b) => b.id === mergeOpen.booking.id) ?? null : null
+    const closedOpen = resolving?.kind === "closed" ? stays.find((s) => s.id === resolving.stayId && attention.has(s.id)) ?? null : null
+
     const copy = (house: string) => {
         navigator.clipboard.writeText(exportUrl(origin, house))
         setCopied(house)
@@ -360,20 +446,28 @@ export default function AdminCalendarPage() {
                             </div>
                         </div>
 
-                        {upcomingClashes.map((c) => (
-                            <button
-                                key={`${c.first.id}|${c.second.id}`}
-                                type="button"
-                                onClick={() => showStay(c.second.status === "pending" ? c.second : c.first.status === "pending" ? c.first : c.second)}
-                                className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border border-[#F3C4BE] bg-[#FFF0EE] text-left text-sm font-semibold text-[#A1261A]"
-                            >
-                                <TriangleAlert aria-hidden="true" className="h-[18px] w-[18px] shrink-0" />
-                                <span className="flex-1">
-                                    {houseName(c.house)} is double-booked: {nameOf(c.first)} and {nameOf(c.second)} overlap by {plural(c.nights, "night")} ({dayLabel(c.from)} – {dayLabel(c.to)})
-                                </span>
-                                <span className="underline">Review</span>
-                            </button>
-                        ))}
+                        {upcomingClashes.map((c) => {
+                            const m = mergePair(c)
+                            return (
+                                <button
+                                    key={`${c.first.id}|${c.second.id}`}
+                                    type="button"
+                                    onClick={() => {
+                                        if (m) {
+                                            showStay(m.booking)
+                                            setResolving({ kind: "merge", bookingId: m.booking.id, eventId: m.event.id })
+                                        } else showStay(c.second.status === "pending" ? c.second : c.first.status === "pending" ? c.first : c.second)
+                                    }}
+                                    className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border border-[#F3C4BE] bg-[#FFF0EE] text-left text-sm font-semibold text-[#A1261A]"
+                                >
+                                    <TriangleAlert aria-hidden="true" className="h-[18px] w-[18px] shrink-0" />
+                                    <span className="flex-1">
+                                        {houseName(c.house)} is double-booked: {nameOf(c.first)} and {nameOf(c.second)} overlap by {plural(c.nights, "night")} ({dayLabel(c.from)} – {dayLabel(c.to)})
+                                    </span>
+                                    <span className="underline">{m ? "Resolve" : "Review"}</span>
+                                </button>
+                            )
+                        })}
 
                         {loading ? (
                             <div className="grid grid-cols-7 gap-1.5" aria-label="Loading the calendar">
@@ -396,13 +490,14 @@ export default function AdminCalendarPage() {
                                     selectedId={selected?.id ?? null}
                                     clashing={clashing}
                                     cell={cell}
-                                    onPickStay={(s) => setSelectedId(s.id)}
+                                    attention={attention}
+                                    onPickStay={pickStay}
                                     onPickNight={togglePick}
                                 />
                             </div>
                         )}
 
-                        <Legend both={both} />
+                        <Legend both={both} view={view} />
 
                         <div className="border-t border-[#EBEBEB] pt-3.5 flex flex-col gap-3">
                             {blockMode && (
@@ -470,6 +565,9 @@ export default function AdminCalendarPage() {
                         today={todayKey}
                         clash={selected ? clashes.find((c) => c.first.id === selected.id || c.second.id === selected.id) ?? null : null}
                         onOpen={(change) => selected && openBooking(selected.id, change)}
+                        onResolve={selected ? () => pickStay(selected) : () => {}}
+                        canResolve={!!selected && (!!mergeOf(selected) || attention.has(selected.id))}
+                        onUnlink={unlink}
                     />
 
                     <section aria-labelledby="airbnb-sync" className={`${CARD} p-5 sm:p-[22px] flex flex-col gap-4`}>
@@ -594,6 +692,43 @@ export default function AdminCalendarPage() {
             </AdminModal>
 
             <AdminModal
+                open={!!(mergeOpen && mergeBooking)}
+                onClose={() => setResolving(null)}
+                labelledBy="merge-card"
+                title={mergeOpen ? `Double booking · ${houseName(mergeOpen.booking.house)}` : ""}
+            >
+                {mergeOpen && mergeBooking && (
+                    <MergeCard
+                        key={`${mergeOpen.booking.id}|${mergeOpen.event.id}`}
+                        house={mergeOpen.booking.house}
+                        houseLabel={houseName(mergeOpen.booking.house)}
+                        booking={mergeBooking}
+                        event={mergeOpen.event}
+                        onMerge={mergeNow}
+                        onCancelOurs={() => cancelOurs(mergeBooking.id)}
+                    />
+                )}
+            </AdminModal>
+
+            <AdminModal
+                open={!!closedOpen}
+                onClose={() => setResolving(null)}
+                labelledBy="closed-card"
+                title={closedOpen ? `Closed on Airbnb · ${houseName(closedOpen.house)}` : ""}
+            >
+                {closedOpen && (
+                    <ClosedCard
+                        key={closedOpen.id}
+                        houseLabel={houseName(closedOpen.house)}
+                        stay={closedOpen}
+                        today={todayKey}
+                        onClose={(nights) => closeNights(closedOpen.house, nights)}
+                        onLeaveOpen={() => leaveOpen(closedOpen.house, closedOpen.eventKey ?? `${closedOpen.checkIn}:${closedOpen.checkOut}`)}
+                    />
+                )}
+            </AdminModal>
+
+            <AdminModal
                 open={!!modal}
                 onClose={closeBooking}
                 labelledBy="booking-modal"
@@ -620,7 +755,7 @@ export default function AdminCalendarPage() {
 
 const nameOf = (s: CalendarStay) => (s.kind === "website" ? s.guestName ?? "a guest" : s.kind === "reserved" ? "an Airbnb guest" : "Airbnb")
 
-function Legend({ both }: { both: boolean }) {
+function Legend({ both, view }: { both: boolean; view: string }) {
     const swatch = "w-[26px] h-3 rounded-md"
     return (
         <div className="flex flex-wrap gap-x-[18px] gap-y-2 pt-0.5 text-[13px] text-muted-foreground">
@@ -633,7 +768,7 @@ function Legend({ both }: { both: boolean }) {
                 ))
             ) : (
                 <span className="flex items-center gap-2">
-                    <span className={swatch} style={{ background: "#222222" }} />
+                    <span className={swatch} style={{ background: colorOf(view) }} />
                     Confirmed stay
                 </span>
             )}
@@ -648,6 +783,10 @@ function Legend({ both }: { both: boolean }) {
             <span className="flex items-center gap-2">
                 <span className={swatch} style={{ background: "#6A6A6A" }} />
                 Closed on Airbnb
+            </span>
+            <span className="flex items-center gap-2">
+                <span className={swatch} style={{ background: "#6A6A6A", boxShadow: `0 0 0 1.5px #FFFFFF, 0 0 0 3px ${LOOK}` }} />
+                Closed on Airbnb, open here
             </span>
             <span className="flex items-center gap-2">
                 <span className="w-[18px] h-3.5 rounded border border-[#DDDDDD]" style={{ background: "repeating-linear-gradient(135deg, #E6E6E6 0 4px, #FFFFFF 4px 8px)" }} />
@@ -707,7 +846,7 @@ function ComingUp({
               : run
                 ? `${run.startedOn ? "Today" : dayLabel(run.start)} → ${dayLabel(run.end)}`
                 : fullDay(row.start)
-        const chipBg = row.now ? (both ? colorOf(row.house) : "#222222") : "#F2F2F2"
+        const chipBg = row.now ? colorOf(row.house) : "#F2F2F2"
         return (
             <li
                 key={key}
@@ -806,6 +945,9 @@ function StayPanel({
     today,
     clash,
     onOpen,
+    onResolve,
+    canResolve,
+    onUnlink,
 }: {
     stay: CalendarStay | null
     booking: Booking | null
@@ -814,6 +956,10 @@ function StayPanel({
     today: string
     clash: ReturnType<typeof doubleBookings>[number] | null
     onOpen: (changeDates: boolean) => void
+    /** Open the card that resolves this stay (a merge, or nights to close) */
+    onResolve: () => void
+    canResolve: boolean
+    onUnlink: (house: string, bookingId: string) => void
 }) {
     if (!stay) {
         return (
@@ -834,7 +980,7 @@ function StayPanel({
               : until === 1
                 ? "Arrives tomorrow"
                 : `Arrives in ${until} days`
-    const color = stay.kind === "closed" ? "#6A6A6A" : both ? colorOf(stay.house) : "#222222"
+    const color = stay.kind === "closed" ? "#6A6A6A" : colorOf(stay.house)
     const group =
         stay.kind === "website" ? `${stay.guestName ?? "Guest"}${stay.guests && stay.guests > 1 ? ` + ${stay.guests - 1}` : ""}` : stay.kind === "reserved" ? "Airbnb guest" : "Closed on Airbnb"
     const status =
@@ -872,13 +1018,30 @@ function StayPanel({
                 <span className="px-3 py-1 rounded-full text-[13px] font-semibold" style={{ background: status.bg, color: status.fg }}>
                     {status.text}
                 </span>
+                {stay.linkedEvent && (
+                    <span className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
+                        <span className="flex items-center gap-1.5 font-semibold text-foreground">
+                            <Home aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2.6} />
+                            Merged with an Airbnb reservation
+                        </span>
+                        <button type="button" onClick={() => onUnlink(stay.house, stay.id)} className="min-h-8 font-semibold text-foreground underline underline-offset-4">
+                            Unlink
+                        </button>
+                    </span>
+                )}
             </div>
             {clash && other && (
                 <div className="rounded-[14px] border border-[#F3C4BE] bg-[#FFF0EE] px-3.5 py-3 flex flex-col gap-1 text-[#A1261A]">
                     <span className="text-sm font-bold">Double-booked: {plural(clash.nights, "night")}</span>
                     <span className="text-[13px] leading-snug">
-                        Overlaps {nameOf(other)} from {dayLabel(clash.from)} to {dayLabel(clash.to)}. Open the booking to change its dates, or reject it.
+                        Overlaps {nameOf(other)} from {dayLabel(clash.from)} to {dayLabel(clash.to)}.{" "}
+                        {canResolve ? "Usually it's the same guest: merge them into one booking." : "Open the booking to change its dates, or reject it."}
                     </span>
+                    {canResolve && (
+                        <button type="button" onClick={onResolve} className="self-start min-h-10 mt-1 px-4 rounded-full bg-[#A1261A] text-white text-sm font-bold hover:bg-[#8E2016]">
+                            Resolve
+                        </button>
+                    )}
                 </div>
             )}
             <div className="rounded-2xl shadow-[0_4px_18px_rgba(0,0,0,0.1)] p-4 flex flex-col gap-3.5">
@@ -912,6 +1075,11 @@ function StayPanel({
                 )}
             </div>
             <div className="text-sm leading-snug text-center text-muted-foreground">{gap}</div>
+            {stay.kind === "closed" && canResolve && (
+                <button type="button" onClick={onResolve} className="min-h-12 rounded-full border-2 text-[15px] font-semibold text-foreground hover:bg-[#FFF6E5]" style={{ borderColor: LOOK }}>
+                    Still open on the website · Decide
+                </button>
+            )}
             {stay.kind === "website" ? (
                 <div className="flex gap-2.5">
                     <button type="button" onClick={() => onOpen(false)} disabled={!booking} className="flex-1 min-h-12 rounded-full bg-foreground text-background text-[15px] font-bold hover:bg-foreground/85 disabled:opacity-45">
