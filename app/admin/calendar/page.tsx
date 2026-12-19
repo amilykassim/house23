@@ -105,7 +105,6 @@ export default function AdminCalendarPage() {
     const [leaving, setLeaving] = useState<string | null>(null)
     const [copied, setCopied] = useState<string | null>(null)
     // The imported Airbnb events, folded away until asked for
-    const [eventsOpen, setEventsOpen] = useState(false)
     const [origin, setOrigin] = useState("")
     // Airbnb reservations merged with a booking, and "Not available" nights left open, per house
     const [links, setLinks] = useState<Record<string, HouseLinks>>({})
@@ -401,7 +400,6 @@ export default function AdminCalendarPage() {
     }
 
     const rows = comingUp({ stays, blocked: blockedOf, houses: shown, today: todayKey })
-    const shownEvents = shown.flatMap((h) => (data[h]?.airbnb?.events ?? []).map((e) => ({ house: h, ...e })))
 
     // The selected stay: in the side column, or on a phone in the sheet (bare: the sheet is its card)
     const stayPanel = (bare: boolean) => (
@@ -658,37 +656,6 @@ export default function AdminCalendarPage() {
                                 {syncing ? "Syncing..." : "Sync now"}
                             </button>
                         </div>
-                        {shownEvents.length > 0 && (
-                            <div className="border-t border-[#EBEBEB] pt-2">
-                                <h4>
-                                    <button
-                                        type="button"
-                                        onClick={() => setEventsOpen((o) => !o)}
-                                        aria-expanded={eventsOpen}
-                                        aria-controls="airbnb-events"
-                                        className="w-full min-h-11 flex items-center justify-between gap-2 text-left text-[13px] font-bold text-muted-foreground hover:text-foreground"
-                                    >
-                                        Imported from Airbnb ({shownEvents.length})
-                                        <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 transition-transform duration-300 ${eventsOpen ? "rotate-180" : ""}`} />
-                                    </button>
-                                </h4>
-                                <Collapse open={eventsOpen} id="airbnb-events">
-                                    <div className="pt-1 flex flex-col gap-2">
-                                        {shownEvents.map((event, idx) => (
-                                            <div key={idx} className="px-3.5 py-2.5 rounded-xl bg-[#F7F7F7] flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
-                                                <span className="text-sm font-semibold text-foreground">
-                                                    {format(parseISO(event.start), "MMM d")} → {format(parseISO(event.end), "MMM d, yyyy")}
-                                                </span>
-                                                <span className="text-[13px] text-muted-foreground">
-                                                    {both ? `${houseName(event.house)} · ` : ""}
-                                                    {event.summary}
-                                                </span>
-                                            </div>
-                                        ))}
-                                    </div>
-                                </Collapse>
-                            </div>
-                        )}
                     </section>
                 </div>
             </div>

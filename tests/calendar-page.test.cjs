@@ -245,6 +245,13 @@ test("the house switch floats under the top bar once scrolled away, on every scr
     assert.ok(page.includes("initial={{ opacity: 0, y: still ? 0 : -12 }}"))
 })
 
+test("the Airbnb sync card has no 'Imported from Airbnb' list", () => {
+    const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
+    assert.ok(!page.includes("Imported from Airbnb"))
+    assert.ok(!page.includes("eventsOpen"))
+    assert.ok(page.includes("Airbnb calendar sync"), "the card itself stays")
+})
+
 // --- Modal focus ---
 
 test("Tab wraps from the last control to the first, Shift+Tab the other way", () => {
