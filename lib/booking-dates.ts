@@ -33,6 +33,31 @@ export function isCalendarDate(value: unknown): value is string {
 }
 
 /**
+ * The nights `booking` cannot be moved onto: every night of the house's other
+ * bookings that are confirmed or pending, and, from `today` on, every blocked
+ * night except the booking's own (a confirmed booking blocks its own nights).
+ * Shared by the server check and the admin calendar that crosses them out.
+ */
+export function takenNightsForMove(args: {
+    booking: Pick<StayBooking, "id" | "checkIn" | "checkOut" | "status">
+    houseBookings: Pick<StayBooking, "id" | "checkIn" | "checkOut" | "status">[]
+    blocked: Iterable<string>
+    today: string
+}): Set<string> {
+    const { booking, today } = args
+    const taken = new Set<string>()
+    for (const other of args.houseBookings) {
+        if (other.id === booking.id || other.status === "cancelled") continue
+        for (const night of stayNights(other.checkIn, other.checkOut)) taken.add(night)
+    }
+    const own = new Set(booking.status === "confirmed" ? stayNights(booking.checkIn, booking.checkOut) : [])
+    for (const day of args.blocked) {
+        if (day >= today && !own.has(day)) taken.add(day)
+    }
+    return taken
+}
+
+/**
  * What moving `booking` to [checkIn, checkOut) takes, or why it cannot move.
  *
  * The same rules as recording a booking by hand: the new nights may not
@@ -69,12 +94,10 @@ export function planStayChange(args: {
     }
 
     const others = houseBookings.filter((b) => b.id !== booking.id && b.status !== "cancelled")
-    const booked = new Set(others.flatMap((b) => stayNights(b.checkIn, b.checkOut)))
     const oldNights = stayNights(booking.checkIn, booking.checkOut)
-    const ownBlocks = new Set(booking.status === "confirmed" ? oldNights : [])
-    const blocked = new Set(Array.from(args.blocked).filter((d) => !ownBlocks.has(d)))
+    const taken = takenNightsForMove({ booking, houseBookings, blocked: args.blocked, today })
 
-    const conflicts = nights.filter((d) => booked.has(d) || (d >= today && blocked.has(d)))
+    const conflicts = nights.filter((d) => taken.has(d))
     if (conflicts.length > 0) {
         return { ok: false, status: 409, error: "Some of the selected dates are not available", unavailableDates: conflicts }
     }

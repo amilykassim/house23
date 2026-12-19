@@ -3,7 +3,7 @@
 require("./helpers/ts-loader.cjs")
 const { test } = require("node:test")
 const assert = require("node:assert/strict")
-const { planStayChange, isCalendarDate } = require("../lib/booking-dates.ts")
+const { planStayChange, isCalendarDate, takenNightsForMove } = require("../lib/booking-dates.ts")
 const { stayNights } = require("../lib/date-ranges.ts")
 
 const TODAY = "2026-12-19"
@@ -97,4 +97,33 @@ test("bad dates, an empty stay and cancelled bookings are refused", () => {
     assert.equal(plan({ checkOut: undefined }).status, 400)
     assert.deepEqual(plan({ checkOut: "2026-12-21" }), { ok: false, status: 400, error: "Check-out must be after check-in" })
     assert.deepEqual(plan({ booking: { ...confirmed, status: "cancelled" } }), { ok: false, status: 409, error: "A cancelled booking cannot be moved" })
+})
+
+// ------------------------------------------- takenNightsForMove (the admin calendar's crossed-out nights)
+
+test("taken nights: other active bookings, and blocks from today on except a confirmed booking's own", () => {
+    const houseBookings = [
+        confirmed,
+        { id: "BK-2", checkIn: "2026-12-26", checkOut: "2026-12-28", status: "pending" },
+        { id: "BK-3", checkIn: "2026-12-29", checkOut: "2026-12-30", status: "cancelled" },
+    ]
+    const blocked = ["2026-12-18", ...stayNights(confirmed.checkIn, confirmed.checkOut), "2026-12-31"]
+    const taken = takenNightsForMove({ booking: confirmed, houseBookings, blocked, today: TODAY })
+    assert.deepEqual([...taken].sort(), ["2026-12-26", "2026-12-27", "2026-12-31"])
+    // A pending booking does not own the blocks on its nights
+    const pending = { ...confirmed, status: "pending" }
+    const takenPending = takenNightsForMove({ booking: pending, houseBookings, blocked, today: TODAY })
+    assert.deepEqual([...takenPending].sort(), ["2026-12-20", "2026-12-21", "2026-12-22", "2026-12-26", "2026-12-27", "2026-12-31"])
+})
+
+test("the calendar's taken nights are exactly the nights the server refuses", () => {
+    const houseBookings = [confirmed, { id: "BK-2", checkIn: "2026-12-26", checkOut: "2026-12-28", status: "confirmed" }]
+    const blocked = ["2026-12-15", ...stayNights(confirmed.checkIn, confirmed.checkOut), "2026-12-26", "2026-12-27", "2026-12-31"]
+    for (const booking of [confirmed, { ...confirmed, status: "pending" }]) {
+        const taken = takenNightsForMove({ booking, houseBookings, blocked, today: TODAY })
+        for (const night of stayNights("2026-12-10", "2027-01-05")) {
+            const p = planStayChange({ booking, checkIn: night, checkOut: stayNights(night, "2027-02-01")[1], houseBookings, blocked, today: TODAY })
+            assert.equal(p.ok, !taken.has(night), `${booking.status} ${night}`)
+        }
+    }
 })

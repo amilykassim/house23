@@ -12,6 +12,8 @@ import { forgetBookings, loadBookings } from "@/lib/admin-data"
 import { SegmentedControl } from "@/components/segmented-control"
 import { BUTTON_DARK, BUTTON_OUTLINE, ConfirmPanel, Fold, RejectPanel, StatusPill } from "@/components/admin-booking-review"
 import { Skeleton, rise } from "@/components/admin-motion"
+import { DateRangePicker, dayKey } from "@/components/date-range-picker"
+import { takenNightsForMove } from "@/lib/booking-dates"
 import { compareByStay, firstCurrentIndex, stayLinks, type StayLink } from "@/lib/booking-sequence"
 
 interface Booking {
@@ -87,7 +89,13 @@ export default function AdminBookingsPage() {
     const [selectedReason, setSelectedReason] = useState<RejectionReason>("dates_unavailable")
     // The booking whose dates are being changed, and the form's values
     const [editingDates, setEditingDates] = useState<string | null>(null)
-    const [datesDraft, setDatesDraft] = useState({ checkIn: "", checkOut: "", amount: "" })
+    const [datesDraft, setDatesDraft] = useState<{ checkIn: string | null; checkOut: string | null; amount: string }>({
+        checkIn: null,
+        checkOut: null,
+        amount: "",
+    })
+    // Nights the booking being moved cannot take, crossed out in the calendar
+    const [takenForMove, setTakenForMove] = useState<{ id: string; nights: Set<string> } | null>(null)
     const [savingDates, setSavingDates] = useState(false)
 
     const fetchBookings = () => {
@@ -185,6 +193,20 @@ export default function AdminBookingsPage() {
         }
         setDatesDraft({ checkIn: booking.checkIn, checkOut: booking.checkOut, amount: String(booking.totalRwf) })
         setEditingDates(booking.id)
+        // The same nights the server refuses; it checks again on save
+        setTakenForMove(null)
+        fetch(`/api/blocked-dates?house=${encodeURIComponent(booking.house)}`, { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : Promise.reject()))
+            .catch(() => ({ dates: [] }))
+            .then((data) => {
+                const nights = takenNightsForMove({
+                    booking,
+                    houseBookings: bookings.filter((b) => b.house === booking.house),
+                    blocked: Array.isArray(data.dates) ? data.dates : [],
+                    today: dayKey(new Date()),
+                })
+                setTakenForMove({ id: booking.id, nights })
+            })
     }
 
     const handleDatesSave = async (booking: Booking) => {
@@ -532,28 +554,15 @@ export default function AdminBookingsPage() {
                                                 }}
                                                 className="rounded-xl border border-[#DDDDDD] p-4 flex flex-col gap-3"
                                             >
-                                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                                                    <label className={FIELD}>
-                                                        <span className={PANEL_TITLE}>Check-in</span>
-                                                        <input
-                                                            type="date"
-                                                            required
-                                                            value={datesDraft.checkIn}
-                                                            onChange={(e) => setDatesDraft({ ...datesDraft, checkIn: e.target.value })}
-                                                            className={FIELD_INPUT}
-                                                        />
-                                                    </label>
-                                                    <label className={FIELD}>
-                                                        <span className={PANEL_TITLE}>Check-out</span>
-                                                        <input
-                                                            type="date"
-                                                            required
-                                                            min={datesDraft.checkIn || undefined}
-                                                            value={datesDraft.checkOut}
-                                                            onChange={(e) => setDatesDraft({ ...datesDraft, checkOut: e.target.value })}
-                                                            className={FIELD_INPUT}
-                                                        />
-                                                    </label>
+                                                <DateRangePicker
+                                                    startLabel="Check-in"
+                                                    endLabel="Check-out"
+                                                    start={datesDraft.checkIn}
+                                                    end={datesDraft.checkOut}
+                                                    onChange={(checkIn, checkOut) => setDatesDraft((d) => ({ ...d, checkIn, checkOut }))}
+                                                    unavailable={takenForMove?.id === booking.id ? takenForMove.nights : undefined}
+                                                />
+                                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                                     <label className={FIELD}>
                                                         <span className={PANEL_TITLE}>Total, RWF</span>
                                                         <input
@@ -574,7 +583,11 @@ export default function AdminBookingsPage() {
                                                     The total stays as it is unless you change it. No email is sent to the guest.
                                                 </p>
                                                 <div className="flex flex-wrap items-center gap-2">
-                                                    <button type="submit" disabled={savingDates} className={BUTTON_DARK}>
+                                                    <button
+                                                        type="submit"
+                                                        disabled={savingDates || !datesDraft.checkIn || !datesDraft.checkOut}
+                                                        className={BUTTON_DARK}
+                                                    >
                                                         {savingDates ? "Saving..." : "Save dates"}
                                                     </button>
                                                     <button type="button" onClick={() => setEditingDates(null)} className={BUTTON_OUTLINE}>
