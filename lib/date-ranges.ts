@@ -123,3 +123,10 @@ export function settleGuestStay(
     if (!stayHasTakenNight(from, to, taken)) return { from, to }
     return taken.has(clicked) ? null : { from: clicked, to: null }
 }
+
+/** Every night of the stay [checkIn, checkOut), first to last; empty when check-out is not after check-in. */
+export function stayNights(checkIn: string, checkOut: string): string[] {
+    const nights: string[] = []
+    for (let day = checkIn; day < checkOut; day = dayAfter(day)) nights.push(day)
+    return nights
+}

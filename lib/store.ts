@@ -78,6 +78,26 @@ export async function setBookingStatus(
     return { booking: toBooking(rows[0]), previousStatus: current.rows[0].status }
 }
 
+/** One booking, locked until the transaction ends. Null when it does not exist. */
+export async function getBookingForUpdate(id: string, tx: Db): Promise<Booking | null> {
+    const { rows } = await tx.query(`SELECT ${BOOKING_COLUMNS} FROM bookings WHERE id = $1 FOR UPDATE`, [id])
+    return rows.length > 0 ? toBooking(rows[0]) : null
+}
+
+/** Move a booking to other dates; its nights, free nights and amounts are set with them. Null when it does not exist. */
+export async function setBookingStay(
+    id: string,
+    stay: Pick<Booking, "checkIn" | "checkOut" | "nights" | "total" | "totalRwf"> & { freeNights: number },
+    tx: Db = db
+): Promise<Booking | null> {
+    const { rows } = await tx.query(
+        `UPDATE bookings SET check_in = $2, check_out = $3, nights = $4, free_nights = $5, total = $6, total_rwf = $7
+         WHERE id = $1 RETURNING ${BOOKING_COLUMNS}`,
+        [id, stay.checkIn, stay.checkOut, stay.nights, stay.freeNights, stay.total, stay.totalRwf]
+    )
+    return rows.length > 0 ? toBooking(rows[0]) : null
+}
+
 /** Remove a booking. Returns it, or null when it does not exist. */
 export async function deleteBooking(id: string, tx: Db = db): Promise<Booking | null> {
     const { rows } = await tx.query(`DELETE FROM bookings WHERE id = $1 RETURNING ${BOOKING_COLUMNS}`, [id])

@@ -9,12 +9,15 @@ import {
     deleteBooking,
     deleteGuideAccessOfBooking,
     getBlockedDates,
+    getBookingForUpdate,
     insertBooking,
     listBookings,
     setBookingStatus,
+    setBookingStay,
     unblockDates,
 } from "@/lib/store"
 import { USD_TO_RWF } from "@/lib/currency"
+import { planStayChange } from "@/lib/booking-dates"
 
 export const dynamic = "force-dynamic"
 
@@ -258,8 +261,70 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ booking: newBooking }, { status: 201 })
 }
 
+// Move a booking to other dates (admin only). Sent as PATCH with checkIn and
+// checkOut and no status; `totalRwf`, when given, sets a new amount paid.
+// A confirmed booking's calendar blocks move with it. No email is sent.
+async function changeBookingDates(request: NextRequest, body: Record<string, unknown>) {
+    if (!(await isAdminRequest(request))) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
+
+    const id = typeof body.id === "string" ? body.id : ""
+    if (!id) {
+        return NextResponse.json({ error: "Missing booking id" }, { status: 400 })
+    }
+    const newRwf = body.totalRwf === undefined ? undefined : Number(body.totalRwf)
+    if (newRwf !== undefined && !(Number.isFinite(newRwf) && newRwf > 0)) {
+        return NextResponse.json({ error: "The amount paid must be more than 0" }, { status: 400 })
+    }
+    const checkIn = body.checkIn as string
+    const checkOut = body.checkOut as string
+    const [today] = todayAndTomorrow()
+
+    const result = await transaction(async (tx) => {
+        const booking = await getBookingForUpdate(id, tx)
+        if (!booking) return { status: 404, json: { error: "Booking not found" } }
+
+        const plan = planStayChange({
+            booking,
+            checkIn,
+            checkOut,
+            houseBookings: await listBookings({ house: booking.house }, tx),
+            blocked: await getBlockedDates(booking.house, tx),
+            today,
+        })
+        if (!plan.ok) {
+            const { ok, status, ...json } = plan
+            return { status, json }
+        }
+
+        // The amount only changes when a different one is given
+        const amountChanged = newRwf !== undefined && Math.round(newRwf) !== Math.round(booking.totalRwf)
+        const updated = await setBookingStay(
+            id,
+            {
+                checkIn,
+                checkOut,
+                nights: plan.nights,
+                freeNights: plan.freeNights,
+                totalRwf: amountChanged ? Math.round(newRwf) : booking.totalRwf,
+                total: amountChanged ? Math.round((newRwf / USD_TO_RWF) * 100) / 100 : booking.total,
+            },
+            tx
+        )
+        if (plan.unblock.length > 0) await unblockDates(booking.house, plan.unblock, tx)
+        if (plan.block.length > 0) await blockDates(booking.house, plan.block, tx)
+        return { status: 200, json: { booking: updated } }
+    })
+
+    return NextResponse.json(result.json, { status: result.status })
+}
+
 export async function PATCH(request: NextRequest) {
     const body = await request.json()
+    if (body && body.status === undefined && (body.checkIn !== undefined || body.checkOut !== undefined)) {
+        return changeBookingDates(request, body)
+    }
     const { id, status, rejectionReason } = body as { id: string; status: Booking["status"]; rejectionReason?: string }
 
     if (!id || !["pending", "confirmed", "cancelled"].includes(status)) {

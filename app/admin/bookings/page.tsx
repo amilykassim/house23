@@ -44,6 +44,8 @@ const STATUS_LABEL: Record<Booking["status"], string> = {
 
 const PANEL = "min-w-0 rounded-xl bg-[#F7F7F7] p-4 flex flex-col gap-1.5 text-sm"
 const PANEL_TITLE = "text-[13px] font-semibold text-muted-foreground"
+const FIELD = "rounded-xl border border-[#B0B0B0] bg-card px-3.5 py-2.5 flex flex-col gap-0.5 focus-within:border-foreground focus-within:ring-1 focus-within:ring-foreground"
+const FIELD_INPUT = "w-full bg-transparent text-[16px] text-foreground outline-none"
 const DELETE_LINK = "min-h-11 px-2 text-sm font-semibold text-primary underline underline-offset-4"
 const DELETE_YES = "min-h-11 px-4 rounded-full bg-primary text-primary-foreground text-sm font-bold hover:bg-primary/90 disabled:opacity-45"
 const DELETE_NO = "min-h-11 px-4 rounded-full border border-[#B0B0B0] bg-card text-sm font-semibold text-foreground hover:bg-[#F7F7F7]"
@@ -67,6 +69,10 @@ export default function AdminBookingsPage() {
     const [rejectingBooking, setRejectingBooking] = useState<string | null>(null)
     const [confirmingBooking, setConfirmingBooking] = useState<string | null>(null)
     const [selectedReason, setSelectedReason] = useState<RejectionReason>("dates_unavailable")
+    // The booking whose dates are being changed, and the form's values
+    const [editingDates, setEditingDates] = useState<string | null>(null)
+    const [datesDraft, setDatesDraft] = useState({ checkIn: "", checkOut: "", amount: "" })
+    const [savingDates, setSavingDates] = useState(false)
 
     const fetchBookings = () => {
         setLoading(true)
@@ -153,6 +159,49 @@ export default function AdminBookingsPage() {
             }), 0)
         } finally {
             setUpdatingStatus(null)
+        }
+    }
+
+    const openDatesForm = (booking: Booking) => {
+        if (editingDates === booking.id) {
+            setEditingDates(null)
+            return
+        }
+        setDatesDraft({ checkIn: booking.checkIn, checkOut: booking.checkOut, amount: String(booking.totalRwf) })
+        setEditingDates(booking.id)
+    }
+
+    const handleDatesSave = async (booking: Booking) => {
+        setSavingDates(true)
+        try {
+            const res = await fetch("/api/bookings", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    id: booking.id,
+                    checkIn: datesDraft.checkIn,
+                    checkOut: datesDraft.checkOut,
+                    totalRwf: Number(datesDraft.amount),
+                }),
+            })
+            const data = await res.json().catch(() => ({}))
+            if (!res.ok || !data.booking) {
+                const taken: string[] = Array.isArray(data.unavailableDates) ? data.unavailableDates : []
+                toast.error(data.error || "Failed to change the dates", {
+                    description: taken.length > 0 ? `Taken: ${taken.map((d) => format(parseISO(d), "MMM d")).join(", ")}` : undefined,
+                })
+                return
+            }
+            forgetBookings()
+            setBookings((prev) => prev.map((b) => (b.id === booking.id ? { ...b, ...data.booking } : b)))
+            setEditingDates(null)
+            toast.success("Dates changed", {
+                description: `${format(parseISO(data.booking.checkIn), "MMM d")} → ${format(parseISO(data.booking.checkOut), "MMM d")} · ${plural(data.booking.nights, "night")}`,
+            })
+        } catch {
+            toast.error("Failed to change the dates")
+        } finally {
+            setSavingDates(false)
         }
     }
 
@@ -382,6 +431,16 @@ export default function AdminBookingsPage() {
                                                 <p className="text-muted-foreground">
                                                     {plural(booking.nights, "night")} · {booking.id}
                                                 </p>
+                                                {booking.status !== "cancelled" && !checkOutPassed && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => openDatesForm(booking)}
+                                                        aria-expanded={editingDates === booking.id}
+                                                        className="self-start min-h-11 -mb-2 text-sm font-semibold text-foreground underline underline-offset-4"
+                                                    >
+                                                        Change dates
+                                                    </button>
+                                                )}
                                             </div>
 
                                             {/* Payment details */}
@@ -411,6 +470,67 @@ export default function AdminBookingsPage() {
                                                 )}
                                             </div>
                                         </div>
+
+                                        {/* Change dates */}
+                                        <Fold open={editingDates === booking.id}>
+                                            <form
+                                                onSubmit={(e) => {
+                                                    e.preventDefault()
+                                                    handleDatesSave(booking)
+                                                }}
+                                                className="rounded-xl border border-[#DDDDDD] p-4 flex flex-col gap-3"
+                                            >
+                                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                                                    <label className={FIELD}>
+                                                        <span className={PANEL_TITLE}>Check-in</span>
+                                                        <input
+                                                            type="date"
+                                                            required
+                                                            value={datesDraft.checkIn}
+                                                            onChange={(e) => setDatesDraft({ ...datesDraft, checkIn: e.target.value })}
+                                                            className={FIELD_INPUT}
+                                                        />
+                                                    </label>
+                                                    <label className={FIELD}>
+                                                        <span className={PANEL_TITLE}>Check-out</span>
+                                                        <input
+                                                            type="date"
+                                                            required
+                                                            min={datesDraft.checkIn || undefined}
+                                                            value={datesDraft.checkOut}
+                                                            onChange={(e) => setDatesDraft({ ...datesDraft, checkOut: e.target.value })}
+                                                            className={FIELD_INPUT}
+                                                        />
+                                                    </label>
+                                                    <label className={FIELD}>
+                                                        <span className={PANEL_TITLE}>Total, RWF</span>
+                                                        <input
+                                                            type="number"
+                                                            required
+                                                            min="1"
+                                                            inputMode="numeric"
+                                                            value={datesDraft.amount}
+                                                            onChange={(e) => setDatesDraft({ ...datesDraft, amount: e.target.value })}
+                                                            className={`${FIELD_INPUT} tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+                                                        />
+                                                    </label>
+                                                </div>
+                                                <p className="text-[13px] text-muted-foreground">
+                                                    {booking.status === "confirmed"
+                                                        ? "The calendar moves with the booking: the old nights open up and the new ones are blocked. "
+                                                        : ""}
+                                                    The total stays as it is unless you change it. No email is sent to the guest.
+                                                </p>
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <button type="submit" disabled={savingDates} className={BUTTON_DARK}>
+                                                        {savingDates ? "Saving..." : "Save dates"}
+                                                    </button>
+                                                    <button type="button" onClick={() => setEditingDates(null)} className={BUTTON_OUTLINE}>
+                                                        Cancel
+                                                    </button>
+                                                </div>
+                                            </form>
+                                        </Fold>
 
                                         {/* Special requests */}
                                         {booking.specialRequests && (
