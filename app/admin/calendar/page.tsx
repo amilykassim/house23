@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { motion } from "motion/react"
+import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { addMonths, format, parseISO } from "date-fns"
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Home, Loader2, Lock, RefreshCw, Settings, TriangleAlert, Unlock } from "lucide-react"
 import { toast } from "sonner"
@@ -75,6 +75,18 @@ export default function AdminCalendarPage() {
     // Phones: the picked stay shows in a bottom sheet instead of the side column
     const narrow = useNarrow()
     const [sheetOpen, setSheetOpen] = useState(false)
+    // Once the house switch scrolls up under the top bar, a copy floats below it
+    const switchRef = useRef<HTMLDivElement>(null)
+    const [switchGone, setSwitchGone] = useState(false)
+    const still = useReducedMotion()
+    useEffect(() => {
+        const el = switchRef.current
+        if (!el || typeof IntersectionObserver === "undefined") return
+        // The admin top bar is 64px tall
+        const io = new IntersectionObserver(([e]) => setSwitchGone(!e.isIntersecting && e.boundingClientRect.top < 64), { rootMargin: "-64px 0px 0px 0px" })
+        io.observe(el)
+        return () => io.disconnect()
+    }, [])
     const [month, setMonth] = useState(todayKey.slice(0, 7))
     const [monthDir, setMonthDir] = useState<"next" | "prev">("next")
     const [mode, setMode] = useState<Mode>("stays")
@@ -426,7 +438,7 @@ export default function AdminCalendarPage() {
                     <p className="text-[15px] text-muted-foreground">Website bookings, Airbnb reservations and blocked nights in one place</p>
                 </div>
                 {/* As wide as the side column below it, halves equal */}
-                <div className="w-full sm:w-[340px] max-w-full overflow-x-auto rounded-full">
+                <div ref={switchRef} className="w-full sm:w-[340px] max-w-full overflow-x-auto rounded-full">
                     <SegmentedControl
                         className="w-full"
                         itemClassName="flex-1 px-4 sm:px-[18px] whitespace-nowrap"
@@ -437,8 +449,32 @@ export default function AdminCalendarPage() {
                 </div>
             </div>
 
-            <div className="flex flex-wrap gap-6 items-start">
-                <div {...rise(1)} className="m-rise flex-[999_1_640px] min-w-0 flex flex-col gap-6">
+            {/* The same switch, floating under the top bar while the one above is scrolled away */}
+            <AnimatePresence>
+                {switchGone && (
+                    <motion.div
+                        className="fixed z-40 top-[84px] left-0 right-0 flex justify-center px-4 pointer-events-none"
+                        initial={{ opacity: 0, y: still ? 0 : -12 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: still ? 0 : -12 }}
+                        transition={{ duration: still ? 0 : 0.2 }}
+                    >
+                        <div className="pointer-events-auto w-full max-w-[340px] rounded-full shadow-[0_8px_24px_rgba(0,0,0,0.16)]">
+                            <SegmentedControl
+                                className="w-full"
+                                itemClassName="flex-1 px-4 sm:px-[18px] whitespace-nowrap"
+                                options={houses.map((h) => ({ id: h.slug, label: h.name }))}
+                                value={view}
+                                onChange={pickView}
+                            />
+                        </div>
+                    </motion.div>
+                )}
+            </AnimatePresence>
+
+            {/* On a phone the row dissolves so Coming up can sit between the month and Airbnb sync */}
+            <div className="flex flex-wrap gap-6 items-start max-md:contents">
+                <div {...rise(1)} className="m-rise flex-[999_1_640px] min-w-0 flex flex-col gap-6 max-md:order-1">
                     {/* The month */}
                     <section aria-label="Month calendar" className={`${CARD} p-3.5 sm:px-6 sm:py-5 flex flex-col gap-3`}>
                         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
@@ -592,7 +628,7 @@ export default function AdminCalendarPage() {
                     </section>
                 </div>
 
-                <div {...rise(2)} className="m-rise flex-[1_1_340px] min-w-0 flex flex-col gap-6">
+                <div {...rise(2)} className="m-rise flex-[1_1_340px] min-w-0 flex flex-col gap-6 max-md:order-3">
                     {/* On a phone the stay opens in the sheet below instead */}
                     <div className="hidden md:block">{stayPanel(false)}</div>
 
@@ -662,7 +698,11 @@ export default function AdminCalendarPage() {
             </AdminSheet>
 
             {/* Below both columns, full width: the month and the side column end level */}
-            {!loading && <ComingUp rows={rows} both={both} view={view} today={todayKey} leaving={leaving} onShow={showStay} onOpen={(id) => openBooking(id)} onUnblock={unblockRow} />}
+            {!loading && (
+                <div className="max-md:order-2">
+                    <ComingUp rows={rows} both={both} view={view} today={todayKey} leaving={leaving} onShow={showStay} onOpen={(id) => openBooking(id)} onUnblock={unblockRow} />
+                </div>
+            )}
 
             <AdminModal
                 open={settingsOpen}

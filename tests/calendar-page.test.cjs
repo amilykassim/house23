@@ -185,7 +185,7 @@ test("Stays / Block dates: one white thumb that slides, as on the house switch",
 test("layout: Coming up sits below both columns; the house switch is as wide as the side column", () => {
     const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
     const side = page.indexOf('className="m-rise flex-[1_1_340px]')
-    const coming = page.indexOf("{!loading && <ComingUp")
+    const coming = page.indexOf("<ComingUp ")
     assert.ok(side > 0 && coming > side, "Coming up comes after the side column")
     assert.equal(page.split("<ComingUp ").length - 1, 1)
     assert.ok(page.includes('className="w-full sm:w-[340px] max-w-full overflow-x-auto rounded-full"'))
@@ -223,6 +223,26 @@ test("admin pages hide scrollbars; the public site keeps its own", () => {
     assert.ok(/html:has\(\.admin-motion\),\s*\.admin-motion,\s*\.admin-motion \* \{\s*scrollbar-width: none;/.test(css))
     assert.ok(/html:has\(\.admin-motion\)::-webkit-scrollbar,\s*\.admin-motion::-webkit-scrollbar,\s*\.admin-motion \*::-webkit-scrollbar \{\s*display: none;/.test(css))
     assert.ok(/html \{\s*scroll-behavior: smooth;\s*scrollbar-width: thin;/.test(css), "the site-wide rule is unchanged")
+})
+
+test("phones: Coming up sits between the month and Airbnb sync; wider screens keep it below both columns", () => {
+    const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
+    assert.ok(page.includes('<div className="flex flex-wrap gap-6 items-start max-md:contents">'))
+    assert.ok(page.includes('className="m-rise flex-[999_1_640px] min-w-0 flex flex-col gap-6 max-md:order-1"'))
+    assert.ok(page.includes('<div className="max-md:order-2">'))
+    assert.ok(page.includes('className="m-rise flex-[1_1_340px] min-w-0 flex flex-col gap-6 max-md:order-3"'))
+})
+
+test("the house switch floats under the top bar once scrolled away, on every screen, and drives the same view", () => {
+    const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
+    assert.ok(page.includes('<div ref={switchRef} className="w-full sm:w-[340px] max-w-full overflow-x-auto rounded-full">'))
+    assert.ok(page.includes('setSwitchGone(!e.isIntersecting && e.boundingClientRect.top < 64), { rootMargin: "-64px 0px 0px 0px" }'))
+    assert.ok(page.includes('{switchGone && ('))
+    assert.ok(page.includes('className="fixed z-40 top-[84px] left-0 right-0 flex justify-center px-4 pointer-events-none"'))
+    // Both switches share the same value and handler
+    assert.equal(page.match(/value=\{view\}\s*onChange=\{pickView\}/g).length, 2)
+    // No movement with Reduce Motion
+    assert.ok(page.includes("initial={{ opacity: 0, y: still ? 0 : -12 }}"))
 })
 
 // --- Modal focus ---
