@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS bookings (
     total_rwf           double precision NOT NULL DEFAULT 0,
     momo_transaction_id text NOT NULL DEFAULT '',
     special_requests    text NOT NULL DEFAULT '',
+    -- the host's own note on the booking; never shown to or sent to the guest
+    note                text NOT NULL DEFAULT '',
     status              text NOT NULL CHECK (status IN ('pending', 'confirmed', 'cancelled')),
     -- 'manual' = recorded by hand in the admin panel; null on website bookings
     source              text CHECK (source IN ('website', 'manual')),
@@ -28,6 +30,7 @@ CREATE TABLE IF NOT EXISTS bookings (
 );
 
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS free_nights integer NOT NULL DEFAULT 0;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS note text NOT NULL DEFAULT '';
 
 -- Numbers for booking ids, so two bookings made at once never share one
 CREATE SEQUENCE IF NOT EXISTS booking_number_seq;

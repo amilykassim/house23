@@ -13,12 +13,14 @@ import {
     insertBooking,
     listBookings,
     setBookingGuest,
+    setBookingNote,
     setBookingStatus,
     setBookingStay,
     unblockDates,
 } from "@/lib/store"
 import { USD_TO_RWF } from "@/lib/currency"
 import { planStayChange } from "@/lib/booking-dates"
+import { cleanNote, NOTE_MAX } from "@/lib/booking-note"
 
 export const dynamic = "force-dynamic"
 
@@ -42,6 +44,8 @@ export interface Booking {
     totalRwf: number
     momoTransactionId: string
     specialRequests: string
+    // The host's own note (admin only); never sent to the guest
+    note?: string
     status: "pending" | "confirmed" | "cancelled"
     createdAt: string
     // "manual" = recorded by hand in the admin panel; absent on website bookings
@@ -126,6 +130,12 @@ async function createManualBooking(request: NextRequest, body: Record<string, un
         return NextResponse.json({ error: "Check-out must be after check-in" }, { status: 400 })
     }
 
+    // The host's note, optional
+    const note = body.note === undefined ? "" : cleanNote(body.note)
+    if (note === null) {
+        return NextResponse.json({ error: `The note can be at most ${NOTE_MAX} characters` }, { status: 400 })
+    }
+
     // At least one night is paid for
     const freeNights = Math.min(Math.max(Math.round(Number(body.freeNights)) || 0, 0), stayDates.length - 1)
 
@@ -167,6 +177,7 @@ async function createManualBooking(request: NextRequest, body: Record<string, un
             totalRwf: paidRwf > 0 ? Math.round(paidRwf) : Math.round(total * USD_TO_RWF),
             momoTransactionId: "",
             specialRequests: "",
+            note,
             status: "confirmed",
             source: "manual",
         }, tx)
@@ -338,6 +349,24 @@ async function changeBookingDates(request: NextRequest, body: Record<string, unk
     return NextResponse.json(result.json, { status: result.status })
 }
 
+// Set the host's note on a booking (admin only). Sent as PATCH with id and
+// note and nothing else. Nothing but the note changes; no email is sent.
+async function changeBookingNote(body: Record<string, unknown>) {
+    const id = typeof body.id === "string" ? body.id : ""
+    if (!id) {
+        return NextResponse.json({ error: "Missing booking id" }, { status: 400 })
+    }
+    const note = cleanNote(body.note)
+    if (note === null) {
+        return NextResponse.json({ error: `The note can be at most ${NOTE_MAX} characters` }, { status: 400 })
+    }
+    const booking = await setBookingNote(id, note)
+    if (!booking) {
+        return NextResponse.json({ error: "Booking not found" }, { status: 404 })
+    }
+    return NextResponse.json({ booking })
+}
+
 // Admin only: changing a status blocks or frees nights and emails the guest.
 export async function PATCH(request: NextRequest) {
     if (!(await isAdminRequest(request))) {
@@ -346,6 +375,9 @@ export async function PATCH(request: NextRequest) {
     const body = await request.json()
     if (body && body.status === undefined && (body.checkIn !== undefined || body.checkOut !== undefined)) {
         return changeBookingDates(request, body)
+    }
+    if (body && body.status === undefined && body.note !== undefined) {
+        return changeBookingNote(body)
     }
     const { id, status, rejectionReason } = body as { id: string; status: Booking["status"]; rejectionReason?: string }
     // silent: no email to the guest (the Calendar resolving an Airbnb double booking).

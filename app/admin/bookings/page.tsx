@@ -1,5 +1,6 @@
 "use client"
 
+import { NEW_BOOKING_HREF } from "@/lib/booking-prefill"
 import { Fragment, useState, useEffect, useMemo } from "react"
 import Link from "next/link"
 import { format, parseISO } from "date-fns"
@@ -116,7 +117,7 @@ export default function AdminBookingsPage() {
             <div {...rise(0)} className="m-rise flex flex-wrap items-center justify-between gap-4">
                 <h1 className="text-[28px] sm:text-[34px] leading-tight font-bold tracking-[-0.02em] text-foreground">Bookings</h1>
                 <Link
-                    href="/admin/add"
+                    href={NEW_BOOKING_HREF}
                     className="min-h-13 px-5 rounded-xl bg-primary text-primary-foreground text-[15px] font-bold flex items-center gap-2 hover:bg-primary/90 transition-colors"
                 >
                     <Plus className="h-5 w-5" />

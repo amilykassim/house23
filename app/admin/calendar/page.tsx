@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { addMonths, format, parseISO } from "date-fns"
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Home, Loader2, Lock, RefreshCw, Settings, TriangleAlert, Unlock } from "lucide-react"
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Home, Lock, RefreshCw, Settings, TriangleAlert, Unlock } from "lucide-react"
 import { toast } from "sonner"
 import { houses } from "@/lib/houses"
 import { nightsOf } from "@/lib/date-ranges"
@@ -12,7 +12,6 @@ import { formatRwf, formatUsd } from "@/lib/currency"
 import { CHECK_IN_TIME, CHECKOUT_TIME } from "@/lib/stay-times"
 import {
     assignLanes,
-    blockedByHandInMonth,
     bookedNights,
     buildStays,
     clashNights,
@@ -21,12 +20,10 @@ import {
     daysInMonth,
     defaultStay,
     doubleBookings,
-    isPickable,
     mergePair,
     monthWeeks,
     needsLook,
     nightState,
-    splitPicked,
     takenNightsOf,
     whenText,
     pastBookingWindow,
@@ -34,7 +31,7 @@ import {
     type CalendarStay,
     type ComingUpRow,
 } from "@/lib/calendar-grid"
-import { exportUrl, postBlockedDates, readAirbnb, readBlockedDates, readFeedReads, unblockWithUndo, type FeedRead } from "@/lib/calendar-actions"
+import { exportUrl, readAirbnb, readBlockedDates, readFeedReads, unblockWithUndo, type FeedRead } from "@/lib/calendar-actions"
 import { SegmentedControl } from "@/components/segmented-control"
 import { Collapse, Skeleton, rise, undoable } from "@/components/admin-motion"
 import { AdminSheet, useNarrow } from "@/components/admin-sheet"
@@ -42,7 +39,9 @@ import { AdminModal } from "@/components/admin-modal"
 import { BookingDetails, useBookingActions, type Booking } from "@/components/booking-details"
 import { CalendarMonth, colorOf, stayLabel, type CellInfo } from "@/components/calendar-month"
 import { ClosedCard, MergeCard } from "@/components/airbnb-clash-card"
-import { addBookingHref } from "@/lib/booking-prefill"
+import { readBookingPrefill } from "@/lib/booking-prefill"
+import { nextDay, takenForNewBooking } from "@/lib/new-booking"
+import { AddBookingForm } from "@/components/add-booking-form"
 import { cancelBookingSilently, postDismiss, postMerge, postUnlink, readAirbnbLinks, type HouseLinks, type MergeRequest } from "@/lib/airbnb-merge"
 
 const BOTH = "both"
@@ -61,7 +60,12 @@ const CARD = "m-card rounded-3xl border border-[#DDDDDD] bg-card"
 // Coming up rows shown before "Show N more"
 const SHOWN = 3
 
-type Mode = "stays" | "block"
+// The New booking form: the house and the nights it opens with
+interface NewBooking {
+    house: string
+    checkIn: string | null
+    checkOut: string | null
+}
 interface HouseData {
     blocked: string[]
     airbnb: { dates: string[]; events: AirbnbEvent[] } | null
@@ -90,14 +94,13 @@ export default function AdminCalendarPage() {
     }, [])
     const [month, setMonth] = useState(todayKey.slice(0, 7))
     const [monthDir, setMonthDir] = useState<"next" | "prev">("next")
-    const [mode, setMode] = useState<Mode>("stays")
     const [bookings, setBookings] = useState<Booking[]>([])
     const [data, setData] = useState<Record<string, HouseData>>({})
     const [loading, setLoading] = useState(true)
     const [syncing, setSyncing] = useState(false)
-    const [saving, setSaving] = useState(false)
     const [lastSynced, setLastSynced] = useState<Date | null>(null)
-    const [picked, setPicked] = useState<Set<string>>(new Set())
+    // The New booking form, open on the Calendar (an open night was clicked)
+    const [adding, setAdding] = useState<NewBooking | null>(null)
     const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null)
     const [selectedId, setSelectedId] = useState<string | null>(null)
     const [modalBooking, setModalBooking] = useState<string | null>(null)
@@ -114,7 +117,6 @@ export default function AdminCalendarPage() {
 
     const both = view === BOTH
     const shown = both ? HOUSES : [view]
-    const blockMode = mode === "block" && !both
 
     // --- Loading ---
 
@@ -144,6 +146,22 @@ export default function AdminCalendarPage() {
         try {
             setLinks(await readAirbnbLinks(fetch))
         } catch {}
+    }, [])
+
+    // Opened from a link (an old Add booking bookmark, or Bookings' "Add a booking"):
+    // the New booking form opens, with the house and dates when the link has them
+    useEffect(() => {
+        const search = window.location.search
+        const prefill = readBookingPrefill(search, HOUSES)
+        const asked = new URLSearchParams(search).has("add")
+        if (!prefill && !asked) return
+        if (prefill) {
+            setView(prefill.house)
+            setMonth(prefill.checkIn.slice(0, 7))
+        }
+        setAdding(prefill ?? { house: HOUSES[0], checkIn: null, checkOut: null })
+        // A reload keeps the Calendar, not the form
+        window.history.replaceState(null, "", window.location.pathname)
     }, [])
 
     useEffect(() => {
@@ -200,7 +218,6 @@ export default function AdminCalendarPage() {
     const clashMaps = useMemo(() => Object.fromEntries(shown.map((h) => [h, clashNights(stays, h)])), [stays, shown])
     const heldByBooking = useMemo(() => Object.fromEntries(HOUSES.map((h) => [h, bookedNights(allStays, h)])), [allStays])
     const blockedSet = useMemo(() => Object.fromEntries(HOUSES.map((h) => [h, new Set(blockedOf[h])])), [blockedOf])
-    const airbnbSet = useMemo(() => Object.fromEntries(HOUSES.map((h) => [h, new Set(data[h]?.airbnb?.dates ?? [])])), [data])
     const weeks = useMemo(() => monthWeeks(month), [month])
 
     const selected = stays.find((s) => s.id === selectedId) ?? defaultStay(stays, todayKey)
@@ -212,13 +229,17 @@ export default function AdminCalendarPage() {
         () => Object.fromEntries(HOUSES.map((h) => [h, takenNightsOf(month, blockedOf[h], data[h]?.airbnb?.dates ?? [], heldByBooking[h])])),
         [month, blockedOf, data, heldByBooking]
     )
+    // Nights a booking added by hand cannot take, per house: the ones the server refuses
+    const takenForNew = useMemo(
+        () => Object.fromEntries(HOUSES.map((h) => [h, takenForNewBooking({ house: h, bookings, blocked: blockedOf[h], today: todayKey })])),
+        [bookings, blockedOf, todayKey]
+    )
     const cell = (day: string): CellInfo => {
         const blockedBy = shown.filter((h) => handByHouse(h, day)).map(shortName)
         const clash = Math.max(0, ...shown.map((h) => clashMaps[h]?.get(day) ?? 0))
         const { taken, free } = nightState(day, shown, takenOf, stays)
-        const pickable = blockMode && isPickable(day, { month, today: todayKey, airbnbDates: airbnbSet[view], heldByBooking: heldByBooking[view] })
-        const isPicked = blockMode && picked.has(day)
-        return { blockedBy, clash, taken, free, pickable, picked: isPicked, pickedBlocked: isPicked && blockedSet[view].has(day) }
+        const bookable = !both && !takenForNew[view].has(day)
+        return { blockedBy, clash, taken, free, bookable }
     }
 
     const takenText = shown
@@ -230,9 +251,7 @@ export default function AdminCalendarPage() {
     const pickView = (next: string) => {
         setSheetOpen(false)
         setView(next)
-        setPicked(new Set())
         setMessage(null)
-        if (next === BOTH) setMode("stays")
     }
     const goMonth = (step: number) => {
         setMonthDir(step > 0 ? "next" : "prev")
@@ -241,7 +260,6 @@ export default function AdminCalendarPage() {
     const showStay = (stay: CalendarStay) => {
         if (stay.house !== view) pickView(stay.house)
         setSelectedId(stay.id)
-        setMode("stays")
         const first = stay.checkIn > todayKey ? stay.checkIn : todayKey < stay.checkOut ? todayKey : stay.checkIn
         if (first.slice(0, 7) !== month) {
             setMonthDir(first.slice(0, 7) > month ? "next" : "prev")
@@ -260,42 +278,18 @@ export default function AdminCalendarPage() {
         else setSheetOpen(true)
     }
 
-    // --- Block dates ---
+    // --- New booking ---
 
-    const { toBlock, toUnblock } = blockMode ? splitPicked(picked, blockedSet[view]) : { toBlock: [], toUnblock: [] }
-    const togglePick = (day: string) => {
-        setMessage(null)
-        setPicked((prev) => {
-            const next = new Set(prev)
-            if (next.has(day)) next.delete(day)
-            else next.add(day)
-            return next
-        })
+    const openNewBooking = (house: string, checkIn: string | null, checkOut: string | null = checkIn ? nextDay(checkIn) : null) => {
+        setSheetOpen(false)
+        setResolving(null)
+        setAdding({ house, checkIn, checkOut })
     }
-    const selectAllBlocked = () =>
-        setPicked((prev) => new Set([...Array.from(prev), ...blockedByHandInMonth(month, todayKey, blockedOf[view], heldByBooking[view])]))
-
-    const sendBlocked = async (dates: string[], action: "block" | "unblock") => {
-        if (dates.length === 0) return
-        const house = view
-        setSaving(true)
-        setMessage(null)
-        try {
-            const next = await postBlockedDates(fetch, house, dates, action)
-            setHouse(house, { blocked: next })
-            setPicked(new Set())
-            setMessage({
-                type: "success",
-                text:
-                    action === "block"
-                        ? `Blocked ${plural(dates.length, "night")} on ${houseName(house)}. Airbnb closes them on its next read.`
-                        : `Unblocked ${plural(dates.length, "night")} on ${houseName(house)}.`,
-            })
-        } catch {
-            setMessage({ type: "error", text: action === "block" ? "Failed to block dates" : "Failed to unblock dates" })
-        } finally {
-            setSaving(false)
-        }
+    // A booking just recorded shows at once; its nights are now blocked, so re-read them
+    const bookingAdded = (booking: Booking) => {
+        setBookings((prev) => [booking, ...prev.filter((b) => b.id !== booking.id)])
+        setSelectedId(booking.id)
+        void loadBlocked()
     }
 
     // A run blocked by hand, from Coming up: it leaves the list at once, and
@@ -316,10 +310,8 @@ export default function AdminCalendarPage() {
                 description: `${format(parseISO(run.start), "EEE d MMM")}${run.days > 1 ? ` → ${format(parseISO(run.end), "EEE d MMM")}` : ""} · ${houseName(house)}`,
                 fetcher: fetch,
                 undoable,
-                remove: () => {
-                    setData((prev) => ({ ...prev, [house]: { ...prev[house], blocked: (prev[house]?.blocked ?? []).filter((d) => !nights.includes(d)) } }))
-                    setPicked((prev) => new Set(Array.from(prev).filter((d) => !nights.includes(d))))
-                },
+                remove: () =>
+                    setData((prev) => ({ ...prev, [house]: { ...prev[house], blocked: (prev[house]?.blocked ?? []).filter((d) => !nights.includes(d)) } })),
                 putBack: () =>
                     setData((prev) => ({ ...prev, [house]: { ...prev[house], blocked: Array.from(new Set([...(prev[house]?.blocked ?? []), ...nights])) } })),
                 apply: (dates) => setHouse(house, { blocked: dates }),
@@ -425,6 +417,7 @@ export default function AdminCalendarPage() {
             }
             canResolve={!!selected && (!!mergeOf(selected) || attention.has(selected.id))}
             onUnlink={unlink}
+            onRecord={() => selected && openNewBooking(selected.house, selected.checkIn, selected.checkOut)}
             bare={bare}
         />
     )
@@ -491,36 +484,6 @@ export default function AdminCalendarPage() {
                                 </button>
                             )}
                             <span className="flex-1 min-w-[180px] text-sm text-muted-foreground">{loading ? "" : takenText}</span>
-                            <div className="flex gap-1 p-1 rounded-full bg-muted" role="group" aria-label="What clicking does">
-                                {(["stays", "block"] as Mode[]).map((m) => {
-                                    const on = (blockMode ? "block" : "stays") === m
-                                    const off = m === "block" && both
-                                    return (
-                                        <button
-                                            key={m}
-                                            type="button"
-                                            onClick={() => {
-                                                setMode(m)
-                                                setMessage(null)
-                                            }}
-                                            disabled={off}
-                                            aria-pressed={on}
-                                            title={off ? "Pick House 23 or House 22 to block dates" : undefined}
-                                            className={`relative min-h-10 px-4 rounded-full text-sm font-semibold ${off ? "text-[#8A8A8A] cursor-not-allowed" : "text-foreground"}`}
-                                        >
-                                            {/* The white thumb slides between the two, like the house switch */}
-                                            {on && (
-                                                <motion.span
-                                                    layoutId="calendar-mode-thumb"
-                                                    className="absolute inset-0 rounded-full bg-card shadow-[0_1px_3px_rgba(0,0,0,0.18)]"
-                                                    transition={{ type: "spring", stiffness: 480, damping: 38 }}
-                                                />
-                                            )}
-                                            <span className="relative">{m === "stays" ? "Stays" : "Block dates"}</span>
-                                        </button>
-                                    )
-                                })}
-                            </div>
                         </div>
 
                         {upcomingClashes.map((c) => {
@@ -563,66 +526,26 @@ export default function AdminCalendarPage() {
                                     houseOrder={HOUSES}
                                     both={both}
                                     shortName={shortName}
-                                    blockMode={blockMode}
                                     selectedId={selected?.id ?? null}
                                     clashing={clashing}
                                     cell={cell}
                                     attention={attention}
                                     onPickStay={pickStay}
-                                    onPickNight={togglePick}
+                                    onAddBooking={(day) => openNewBooking(view, day)}
                                 />
                             </div>
                         )}
 
 
-                        {(blockMode || message) && (
-                        <div className="border-t border-[#EBEBEB] pt-3.5 flex flex-col gap-3">
-                            {blockMode && (
-                                <>
-                                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                                        <span className="mr-auto text-[15px] font-semibold text-foreground">
-                                            {picked.size > 0 ? `${plural(picked.size, "night")} selected` : "Click open nights to block them, or blocked nights to unblock them"}
-                                        </span>
-                                        <button type="button" onClick={selectAllBlocked} className={TEXT_LINK}>
-                                            Select all blocked
-                                        </button>
-                                        {picked.size > 0 && (
-                                            <button type="button" onClick={() => setPicked(new Set())} className={TEXT_LINK}>
-                                                Clear selection
-                                            </button>
-                                        )}
-                                    </div>
-                                    <div className="grid grid-cols-2 gap-2.5">
-                                        <button
-                                            type="button"
-                                            onClick={() => sendBlocked(toBlock, "block")}
-                                            disabled={toBlock.length === 0 || saving}
-                                            className="min-h-12 rounded-xl bg-[#B8473F] text-white text-[15px] font-bold flex items-center justify-center gap-2 hover:bg-[#A33E37] disabled:opacity-45 disabled:hover:bg-[#B8473F]"
-                                        >
-                                            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Lock className="h-4 w-4" />}
-                                            Block {plural(toBlock.length, "night")}
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => sendBlocked(toUnblock, "unblock")}
-                                            disabled={toUnblock.length === 0 || saving}
-                                            className="min-h-12 rounded-xl border border-[#B0B0B0] bg-card text-foreground text-[15px] font-semibold flex items-center justify-center gap-2 hover:bg-[#F7F7F7] disabled:opacity-45 disabled:hover:bg-card"
-                                        >
-                                            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Unlock className="h-4 w-4" />}
-                                            Unblock {plural(toUnblock.length, "night")}
-                                        </button>
-                                    </div>
-                                </>
-                            )}
-                            {message && (
+                        {message && (
+                            <div className="border-t border-[#EBEBEB] pt-3.5">
                                 <div
                                     role="status"
                                     className={`px-4 py-2.5 rounded-xl text-sm font-semibold ${message.type === "success" ? "bg-[#E6F4EA] text-[#1D6B36]" : "bg-[#FEE2E2] text-[#991B1B]"}`}
                                 >
                                     {message.text}
                                 </div>
-                            )}
-                        </div>
+                            </div>
                         )}
                     </section>
                 </div>
@@ -761,8 +684,22 @@ export default function AdminCalendarPage() {
                         key={closedOpen.id}
                         houseLabel={houseName(closedOpen.house)}
                         stay={closedOpen}
-                        recordHref={addBookingHref(closedOpen.house, closedOpen.checkIn, closedOpen.checkOut)}
+                        onRecord={() => openNewBooking(closedOpen.house, closedOpen.checkIn, closedOpen.checkOut)}
                         onLeaveOpen={() => leaveOpen(closedOpen.house, closedOpen.eventKey ?? `${closedOpen.checkIn}:${closedOpen.checkOut}`)}
+                    />
+                )}
+            </AdminModal>
+
+            <AdminModal open={!!adding} onClose={() => setAdding(null)} labelledBy="new-booking" title="New booking">
+                {adding && (
+                    <AddBookingForm
+                        key={`${adding.house}|${adding.checkIn}|${adding.checkOut}`}
+                        initialHouse={adding.house}
+                        initialCheckIn={adding.checkIn}
+                        initialCheckOut={adding.checkOut}
+                        takenOf={(h) => takenForNew[h] ?? new Set()}
+                        onSaved={bookingAdded}
+                        onDone={() => setAdding(null)}
                     />
                 )}
             </AdminModal>
@@ -937,6 +874,7 @@ function StayPanel({
     onResolve,
     canResolve,
     onUnlink,
+    onRecord,
     bare = false,
 }: {
     stay: CalendarStay | null
@@ -949,6 +887,8 @@ function StayPanel({
     onResolve: () => void
     canResolve: boolean
     onUnlink: (house: string, bookingId: string) => void
+    /** Opens the New booking form on this stay's house and dates */
+    onRecord: () => void
     /** Without its own card, inside the phone sheet */
     bare?: boolean
 }) {
@@ -1057,13 +997,20 @@ function StayPanel({
                     </div>
                 )}
             </div>
+            {booking?.note && (
+                <div className="rounded-[14px] bg-[#F7F7F7] px-3.5 py-3 flex flex-col gap-0.5">
+                    <span className="text-[13px] font-semibold text-muted-foreground">Note</span>
+                    <span className="text-sm text-foreground whitespace-pre-line [overflow-wrap:anywhere]">{booking.note}</span>
+                </div>
+            )}
             {stay.kind === "closed" && !pastBookingWindow(stay, today) && (
-                <a
-                    href={addBookingHref(stay.house, stay.checkIn, stay.checkOut)}
-                    className="min-h-12 rounded-full bg-foreground text-background flex items-center justify-center text-[15px] font-bold no-underline hover:bg-foreground/85"
+                <button
+                    type="button"
+                    onClick={onRecord}
+                    className="min-h-12 rounded-full bg-foreground text-background flex items-center justify-center text-[15px] font-bold hover:bg-foreground/85"
                 >
                     Record this booking
-                </a>
+                </button>
             )}
             {stay.kind === "website" ? (
                 <div className="flex gap-2.5">

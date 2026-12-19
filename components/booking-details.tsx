@@ -10,6 +10,7 @@ import { forgetBookings } from "@/lib/admin-data"
 import { BUTTON_DARK, BUTTON_OUTLINE, ConfirmPanel, Fold, RejectPanel } from "@/components/admin-booking-review"
 import { DateRangePicker, dayKey } from "@/components/date-range-picker"
 import { takenNightsForMove } from "@/lib/booking-dates"
+import { NOTE_MAX } from "@/lib/booking-note"
 
 // One booking's details and everything that can be done to it (accept,
 // reject, change status or dates, delete). Shared by the Bookings page, where
@@ -35,6 +36,8 @@ export interface Booking {
     source?: "website" | "manual"
     momoTransactionId: string
     specialRequests: string
+    /** The host's own note; never shown to the guest */
+    note?: string
     status: "pending" | "confirmed" | "cancelled"
     createdAt: string
 }
@@ -220,6 +223,30 @@ export function useBookingActions(
         }
     }
 
+    // The host's note: saved alone, nothing else on the booking changes and no email is sent.
+    // Resolves true once saved, so the form can close.
+    const saveNote = async (booking: Booking, note: string): Promise<boolean> => {
+        try {
+            const res = await fetch("/api/bookings", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ id: booking.id, note }),
+            })
+            const data = await res.json().catch(() => ({}))
+            if (!res.ok || !data.booking) {
+                toast.error(data.error || "Couldn't save the note", { description: "The note is as it was. Try again." })
+                return false
+            }
+            forgetBookings()
+            setBookings((prev) => prev.map((b) => (b.id === booking.id ? { ...b, note: data.booking.note } : b)))
+            toast.success(data.booking.note ? "Note saved" : "Note removed")
+            return true
+        } catch {
+            toast.error("Couldn't save the note", { description: "The note is as it was. Try again." })
+            return false
+        }
+    }
+
     const handleDelete = async (id: string) => {
         setDeletingBooking(id)
         try {
@@ -286,6 +313,7 @@ export function useBookingActions(
         openDatesForm,
         handleDatesSave,
         handleDelete,
+        saveNote,
     }
 }
 
@@ -461,6 +489,8 @@ export function BookingDetails({ booking, actions }: { booking: Booking; actions
                 </p>
             )}
 
+            <NotePanel key={booking.id} booking={booking} onSave={(note) => actions.saveNote(booking, note)} />
+
             {/* Review Actions for Pending */}
             {booking.status === "pending" && (
                 <div className="pt-4 border-t border-[#EBEBEB]">
@@ -635,6 +665,73 @@ export function BookingDetails({ booking, actions }: { booking: Booking; actions
                     </div>
                 )}
             </div>
+        </div>
+    )
+}
+
+/** The host's note on a booking: shown, added, changed or cleared here. */
+export function NotePanel({ booking, onSave }: { booking: Booking; onSave: (note: string) => Promise<boolean> }) {
+    const note = booking.note ?? ""
+    const [editing, setEditing] = useState(false)
+    const [draft, setDraft] = useState(note)
+    const [saving, setSaving] = useState(false)
+    const open = () => {
+        setDraft(note)
+        setEditing(true)
+    }
+    const save = async () => {
+        setSaving(true)
+        const ok = await onSave(draft.trim())
+        setSaving(false)
+        if (ok) setEditing(false)
+    }
+
+    if (editing) {
+        return (
+            <form
+                onSubmit={(e) => {
+                    e.preventDefault()
+                    save()
+                }}
+                className="rounded-xl border border-[#DDDDDD] p-4 flex flex-col gap-3"
+            >
+                <label className={FIELD}>
+                    <span className={PANEL_TITLE}>Note · only you see it</span>
+                    <textarea
+                        value={draft}
+                        onChange={(e) => setDraft(e.target.value)}
+                        maxLength={NOTE_MAX}
+                        rows={3}
+                        autoFocus
+                        placeholder="Arrival time, who paid, anything to remember"
+                        className={`${FIELD_INPUT} resize-y placeholder:text-[#B0B0B0]`}
+                    />
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                    <button type="submit" disabled={saving || draft.trim() === note} className={BUTTON_DARK}>
+                        {saving ? "Saving..." : "Save note"}
+                    </button>
+                    <button type="button" onClick={() => setEditing(false)} className={BUTTON_OUTLINE}>
+                        Cancel
+                    </button>
+                </div>
+            </form>
+        )
+    }
+    if (!note) {
+        return (
+            <button type="button" onClick={open} className="self-start min-h-11 text-sm font-semibold text-foreground underline underline-offset-4">
+                Add a note
+            </button>
+        )
+    }
+    return (
+        <div className={PANEL}>
+            <h4 className={PANEL_TITLE}>Note</h4>
+            <p className="text-foreground whitespace-pre-line [overflow-wrap:anywhere]">{note}</p>
+            <button type="button" onClick={open} className="self-start min-h-11 -mb-2 text-sm font-semibold text-foreground underline underline-offset-4">
+                Edit note
+            </button>
         </div>
     )
 }

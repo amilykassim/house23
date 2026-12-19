@@ -8,7 +8,7 @@ const { test } = require("node:test")
 const assert = require("node:assert/strict")
 const React = require("react")
 const { renderToStaticMarkup } = require("react-dom/server")
-const { BookingDetails, useBookingActions } = require("../components/booking-details.tsx")
+const { BookingDetails, NotePanel, useBookingActions } = require("../components/booking-details.tsx")
 const { LegacyBookingDetails } = require("./fixtures/legacy-booking-details.tsx")
 
 const base = {
@@ -86,7 +86,12 @@ for (const [bName, booking] of bookings) {
             const before = renderToStaticMarkup(React.createElement(LegacyBookingDetails, { booking, s }))
             const after = renderToStaticMarkup(React.createElement(BookingDetails, { booking, actions: s }))
             assert.ok(before.length > 200)
-            assert.equal(after, before)
+            // The one addition since: the note panel ("Add a note" when there is none), placed
+            // before the review / status actions. Everything else is unchanged.
+            const note = renderToStaticMarkup(React.createElement(NotePanel, { booking, onSave: async () => true }))
+            assert.ok(note.includes("Add a note"))
+            assert.equal(after.split(note).length - 1, 1, "the note panel shows once")
+            assert.equal(after.replace(note, ""), before)
         })
     }
 }
@@ -215,4 +220,45 @@ test("opening the dates form reads the house's blocked nights", async () => {
     const { actions } = hookWith()
     actions.openDatesForm(base)
     assert.deepEqual(sent.map((s) => s.url), ["/api/blocked-dates?house=house-23"])
+})
+
+// --- The host's note ---
+
+test("note panel: 'Add a note' without one; the note and 'Edit note' with one", () => {
+    const none = renderToStaticMarkup(React.createElement(NotePanel, { booking: base, onSave: async () => true }))
+    assert.ok(none.includes(">Add a note<"))
+    assert.ok(!none.includes(">Note<"))
+    const withNote = renderToStaticMarkup(React.createElement(NotePanel, { booking: { ...base, note: "Pays the rest on arrival" }, onSave: async () => true }))
+    assert.ok(withNote.includes(">Note<"))
+    assert.ok(withNote.includes("Pays the rest on arrival"))
+    assert.ok(withNote.includes(">Edit note<"))
+    assert.ok(!withNote.includes(">Add a note<"))
+    // The booking details show it too
+    const details = renderToStaticMarkup(React.createElement(BookingDetails, { booking: { ...base, note: "Pays the rest on arrival" }, actions: state() }))
+    assert.ok(details.includes("Pays the rest on arrival"))
+})
+
+test("save note: PATCH {id, note} and nothing else; the list takes the server's note; onChanged does not run (no nights move)", async () => {
+    const sent = fakeFetch(() => ({ json: { booking: { ...base, note: "Late arrival, 23:00" } } }))
+    const { actions, calls } = hookWith()
+    const ok = await actions.saveNote(base, "Late arrival, 23:00")
+    assert.equal(ok, true)
+    assert.deepEqual(sent, [{ url: "/api/bookings", method: "PATCH", body: { id: base.id, note: "Late arrival, 23:00" } }])
+    assert.equal(calls.set.length, 1)
+    assert.equal(calls.set[0][0].note, "Late arrival, 23:00")
+    assert.equal(calls.set[0][0].status, base.status)
+    assert.deepEqual(calls.changed, [])
+})
+
+test("save note refused or network down: resolves false, the list is untouched", async () => {
+    fakeFetch(() => ({ ok: false, status: 400, json: { error: "The note can be at most 2000 characters" } }))
+    const refused = hookWith()
+    assert.equal(await refused.actions.saveNote(base, "x"), false)
+    assert.deepEqual(refused.calls.set, [])
+    global.fetch = async () => {
+        throw new Error("network down")
+    }
+    const down = hookWith()
+    assert.equal(await down.actions.saveNote(base, "x"), false)
+    assert.deepEqual(down.calls.set, [])
 })

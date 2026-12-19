@@ -30,10 +30,8 @@ export interface CellInfo {
     taken: boolean
     /** Nothing on this night in any house shown: not taken and no stay drawn on it */
     free: boolean
-    pickable: boolean
-    picked: boolean
-    /** Picked and already blocked: pressing Unblock would open it */
-    pickedBlocked: boolean
+    /** A booking added by hand can start on this night: clicking it opens the New booking form */
+    bookable: boolean
 }
 
 export function stayLabel(stay: CalendarStay): string {
@@ -52,13 +50,12 @@ export function CalendarMonth({
     houseOrder,
     both,
     shortName,
-    blockMode,
     selectedId,
     clashing,
     attention,
     cell,
     onPickStay,
-    onPickNight,
+    onAddBooking,
 }: {
     month: string
     weeks: { day: string; inMonth: boolean }[][]
@@ -68,7 +65,6 @@ export function CalendarMonth({
     houseOrder: string[]
     both: boolean
     shortName: (house: string) => string
-    blockMode: boolean
     selectedId: string | null
     /** Stays that share a night with another guest */
     clashing: ReadonlySet<string>
@@ -76,7 +72,8 @@ export function CalendarMonth({
     attention?: ReadonlySet<string>
     cell: (day: string) => CellInfo
     onPickStay: (stay: CalendarStay) => void
-    onPickNight: (day: string) => void
+    /** An open night was clicked */
+    onAddBooking: (day: string) => void
 }) {
     return (
         <div className="flex flex-col gap-1.5">
@@ -93,7 +90,7 @@ export function CalendarMonth({
                     <div key={week[0].day} className="relative" style={{ height }}>
                         <div className="absolute inset-0 grid grid-cols-7 gap-1 sm:gap-1.5">
                             {week.map(({ day, inMonth }) => (
-                                <DayCell key={day} day={day} inMonth={inMonth} today={today} info={inMonth ? cell(day) : null} tight={tight} both={both} blockMode={blockMode} onPick={onPickNight} />
+                                <DayCell key={day} day={day} inMonth={inMonth} today={today} info={inMonth ? cell(day) : null} tight={tight} both={both} onPick={onAddBooking} />
                             ))}
                         </div>
                         {bars.map((bar) => (
@@ -103,10 +100,9 @@ export function CalendarMonth({
                                 tight={tight}
                                 both={both}
                                 shortName={shortName}
-                                selected={!blockMode && bar.stay.id === selectedId}
+                                selected={bar.stay.id === selectedId}
                                 warn={clashing.has(bar.stay.id)}
                                 look={attention?.has(bar.stay.id) ?? false}
-                                faded={blockMode}
                                 onPick={onPickStay}
                             />
                         ))}
@@ -124,7 +120,6 @@ function DayCell({
     info,
     tight,
     both,
-    blockMode,
     onPick,
 }: {
     day: string
@@ -133,38 +128,29 @@ function DayCell({
     info: CellInfo | null
     tight: boolean
     both: boolean
-    blockMode: boolean
     onPick: (day: string) => void
 }) {
     if (!inMonth || !info) return <div aria-hidden="true" />
     const past = day < today
     const isToday = day === today
     const manual = info.blockedBy.length > 0
-    const pickable = blockMode && info.pickable
+    const pickable = info.bookable
     const background = info.clash > 1 ? "#FFF0EE" : manual && !both ? HATCH : info.free ? FREE_FILL : past ? "#F7F7F7" : "#FFFFFF"
-    const border = info.picked
-        ? info.pickedBlocked
-            ? "2px solid #C13515"
-            : "2px solid #222222"
-        : info.clash > 1
-          ? "1px solid #F3C4BE"
-          : info.free
-            ? FREE_BORDER
-            : "1px solid #E4E4E4"
+    const border = info.clash > 1 ? "1px solid #F3C4BE" : info.free ? FREE_BORDER : "1px solid #E4E4E4"
     const note = !tight && manual ? (both ? `${info.blockedBy.join(" & ")} blocked` : "Blocked") : ""
     let aria = format(parseISO(day), "EEE MMM d")
     if (isToday) aria += ", today"
     if (manual) aria += ", blocked by hand"
     else if (info.free) aria += both ? ", both free" : ", free"
     if (info.clash > 1) aria += `, ${info.clash} stays`
-    if (info.picked) aria += info.pickedBlocked ? ", selected to unblock" : ", selected to block"
+    if (pickable) aria += ", add a booking"
     return (
         <button
             type="button"
             onClick={() => onPick(day)}
             disabled={!pickable}
             aria-label={aria}
-            aria-pressed={blockMode && info.pickable ? info.picked : undefined}
+            title={pickable ? "Add a booking" : undefined}
             className={`relative min-w-0 rounded-xl sm:rounded-[14px] text-left text-foreground ${pickable ? "cursor-pointer hover:brightness-[0.97]" : "cursor-default"}`}
             style={{ background, border }}
         >
@@ -197,7 +183,6 @@ function StayBar({
     selected,
     warn,
     look,
-    faded,
     onPick,
 }: {
     bar: WeekBar
@@ -207,7 +192,6 @@ function StayBar({
     selected: boolean
     warn: boolean
     look: boolean
-    faded: boolean
     onPick: (stay: CalendarStay) => void
 }) {
     const { stay } = bar
@@ -224,7 +208,6 @@ function StayBar({
             onClick={() => onPick(stay)}
             aria-label={aria}
             aria-pressed={selected}
-            tabIndex={faded ? -1 : undefined}
             className="absolute flex items-center gap-1.5 sm:gap-[7px] pl-[3px] pr-2 sm:pr-2.5 overflow-hidden whitespace-nowrap font-semibold transition-opacity"
             style={{
                 top,
@@ -236,8 +219,6 @@ function StayBar({
                 color: pending ? color : "#FFFFFF",
                 border: `2px ${pending ? "dashed" : "solid"} ${color}`,
                 boxShadow: selected ? "0 0 0 3px #FFFFFF, 0 0 0 5px #B8473F" : look ? `0 0 0 2px #FFFFFF, 0 0 0 4px ${LOOK}` : "none",
-                opacity: faded ? 0.3 : 1,
-                pointerEvents: faded ? "none" : "auto",
                 fontSize: tight ? 12 : 13,
             }}
         >

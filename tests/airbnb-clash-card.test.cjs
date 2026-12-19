@@ -33,14 +33,16 @@ test("merge card, same dates: no date choice, and the total is what was paid", (
     assert.ok(t.includes("585,000 RWF"))
 })
 
-test("closed card: offers to record the booking with the dates filled in, or to leave it; no email", () => {
+test("closed card: offers to record the booking (the form opens in place, dates filled in), or to leave it; no email", () => {
     const stay = { id: "airbnb:house-23:2026-12-26:2026-12-28", house: "house-23", kind: "closed", checkIn: "2026-12-26", checkOut: "2026-12-28", status: "closed", guestName: null, guests: null, eventKey: "2026-12-26:2026-12-28" }
-    const html = renderToStaticMarkup(React.createElement(ClosedCard, { houseLabel: "House 23", stay, recordHref: "/admin/add?house=house-23&checkIn=2026-12-26&checkOut=2026-12-28", onLeaveOpen: async () => {} }))
+    const html = renderToStaticMarkup(React.createElement(ClosedCard, { houseLabel: "House 23", stay, onRecord: () => {}, onLeaveOpen: async () => {} }))
     const t = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")
     assert.ok(t.includes("Dec 26 → Dec 28 · 2 nights closed on Airbnb, with no booking here"))
     assert.ok(t.includes("booked on WhatsApp or by phone"))
     assert.ok(t.includes("Record the booking for Dec 26 → Dec 28"))
-    assert.ok(html.includes('href="/admin/add?house=house-23&amp;checkIn=2026-12-26&amp;checkOut=2026-12-28"'))
+    // A button that opens the New booking form on the Calendar, not a link away from it
+    assert.ok(/<button type="button"[^>]*>Record the booking for Dec 26 → Dec 28<\/button>/.test(html))
+    assert.ok(!html.includes("/admin/add"))
     assert.ok(t.includes("Not a booking: leave it"))
     assert.ok(t.includes("No email goes to the guest"))
     assert.ok(!t.includes("Close "), "closing on the website is no longer offered")

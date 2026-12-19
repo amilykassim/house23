@@ -153,19 +153,42 @@ test("a double booking in the house not on screen still warns, and clicking it s
     assert.ok(/const showStay = \(stay: CalendarStay\) => \{\s*if \(stay\.house !== view\) pickView\(stay\.house\)/.test(page))
 })
 
-test("a stay closed on Airbnb offers to record it as a booking, dates filled in", () => {
+test("a stay closed on Airbnb offers to record it as a booking: the form opens on the Calendar, dates filled in", () => {
     const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
     assert.ok(page.includes("Record this booking"))
-    assert.ok(page.includes("addBookingHref(stay.house, stay.checkIn, stay.checkOut)"))
-    assert.ok(page.includes("recordHref={addBookingHref(closedOpen.house, closedOpen.checkIn, closedOpen.checkOut)}"))
+    assert.ok(page.includes("onRecord={() => selected && openNewBooking(selected.house, selected.checkIn, selected.checkOut)}"))
+    assert.ok(page.includes("onRecord={() => openNewBooking(closedOpen.house, closedOpen.checkIn, closedOpen.checkOut)}"))
+    assert.ok(!page.includes("addBookingHref"), "no link away to Add booking")
+    assert.ok(!page.includes("/admin/add"))
 })
 
-test("no help text under the legend or in the Airbnb box; the footer only shows to block dates or for a message", () => {
+test("clicking an open night opens the New booking form in a modal, that night to the next filled in", () => {
+    const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
+    assert.ok(page.includes("onAddBooking={(day) => openNewBooking(view, day)}"))
+    assert.ok(page.includes("checkOut: string | null = checkIn ? nextDay(checkIn) : null"))
+    assert.ok(page.includes('<AdminModal open={!!adding} onClose={() => setAdding(null)} labelledBy="new-booking" title="New booking">'))
+    assert.ok(page.includes("takenOf={(h) => takenForNew[h] ?? new Set()}"))
+    // A night can start a booking unless the server would refuse it
+    assert.ok(page.includes("const bookable = !both && !takenForNew[view].has(day)"))
+    assert.ok(page.includes("takenForNewBooking({ house: h, bookings, blocked: blockedOf[h], today: todayKey })"))
+    // The saved booking joins the list at once and its blocked nights are read again
+    assert.ok(/const bookingAdded = \(booking: Booking\) => \{\s*setBookings\(\(prev\) => \[booking, \.\.\.prev\.filter\(\(b\) => b\.id !== booking\.id\)\]\)\s*setSelectedId\(booking\.id\)\s*void loadBlocked\(\)/.test(page))
+})
+
+test("a link with ?add=1 or a house and dates opens the form once; the address is cleaned so a reload doesn't reopen it", () => {
+    const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
+    assert.ok(page.includes("const prefill = readBookingPrefill(search, HOUSES)"))
+    assert.ok(page.includes('const asked = new URLSearchParams(search).has("add")'))
+    assert.ok(page.includes("if (!prefill && !asked) return"))
+    assert.ok(page.includes('window.history.replaceState(null, "", window.location.pathname)'))
+})
+
+test("no help text under the legend or in the Airbnb box; the footer only shows for a message", () => {
     const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
     assert.ok(!page.includes("Click a stay to see it"))
     assert.ok(!page.includes("Airbnb reservations are imported"))
-    assert.ok(page.includes("{(blockMode || message) && ("))
-    assert.ok(page.includes("Click open nights to block them, or blocked nights to unblock them"))
+    assert.ok(page.includes("{message && ("))
+    assert.ok(!page.includes("Click open nights to block them"))
 })
 
 test("Coming up: a stay going on today says 'Currently hosting'; blocked nights keep 'Now'", () => {
@@ -175,11 +198,14 @@ test("Coming up: a stay going on today says 'Currently hosting'; blocked nights 
     assert.equal(g.whenText("2026-12-20", "2026-12-19"), "Tomorrow")
 })
 
-test("Stays / Block dates: one white thumb that slides, as on the house switch", () => {
+test("the Stays / Block dates switch and block mode are gone; Coming up still unblocks", () => {
     const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
-    assert.equal(page.match(/layoutId="calendar-mode-thumb"/g).length, 1)
-    assert.ok(/\{on && \(\s*<motion\.span\s+layoutId="calendar-mode-thumb"/.test(page))
-    assert.ok(!page.includes('${on ? "bg-card shadow'), "the selected button no longer paints its own background")
+    assert.ok(!page.includes("calendar-mode-thumb"))
+    assert.ok(!page.includes("Block dates"))
+    assert.ok(!page.includes("blockMode"))
+    assert.ok(!page.includes("postBlockedDates"))
+    assert.ok(page.includes("onUnblock={unblockRow}"))
+    assert.ok(page.includes("unblockWithUndo({"))
 })
 
 test("layout: Coming up sits below both columns; the house switch is as wide as the side column", () => {
@@ -277,7 +303,7 @@ const H23 = "house-23"
 const H22 = "house-22"
 const booking = (id, house, checkIn, checkOut, status = "confirmed", guestName = "Test Guest", guests = 1) => ({ id, house, guestName, guests, checkIn, checkOut, status })
 
-function renderMonth({ stays, both = false, blockMode = false, selectedId = null, cell = () => ({ blockedBy: [], clash: 0, taken: false, free: false, pickable: false, picked: false, pickedBlocked: false }) }) {
+function renderMonth({ stays, both = false, selectedId = null, cell = () => ({ blockedBy: [], clash: 0, taken: false, free: false, bookable: false }) }) {
     const month = "2026-12"
     return renderToStaticMarkup(
         React.createElement(CalendarMonth, {
@@ -289,12 +315,11 @@ function renderMonth({ stays, both = false, blockMode = false, selectedId = null
             houseOrder: [H23, H22],
             both,
             shortName: (h) => h.replace("house-", ""),
-            blockMode,
             selectedId,
             clashing: new Set(g.doubleBookings(stays).flatMap((c) => [c.first.id, c.second.id])),
             cell,
             onPickStay: () => {},
-            onPickNight: () => {},
+            onAddBooking: () => {},
         })
     )
 }
@@ -341,35 +366,70 @@ test("overlapping stays make their week taller", () => {
     assert.ok(html.includes("height:124px"))
 })
 
-test("the selected stay has the brick-red ring; in block mode bars fade and ignore clicks", () => {
+test("the selected stay has the brick-red ring; bars are never faded", () => {
     const list = stays([booking("A", H23, "2026-12-03", "2026-12-05")])
-    assert.ok(renderMonth({ stays: list, selectedId: "A" }).includes("0 0 0 5px #B8473F"))
-    const block = renderMonth({ stays: list, selectedId: "A", blockMode: true })
-    assert.ok(block.includes("opacity:0.3"))
-    assert.ok(block.includes("pointer-events:none"))
-    assert.ok(!block.includes("0 0 0 5px #B8473F"))
+    const html = renderMonth({ stays: list, selectedId: "A" })
+    assert.ok(html.includes("0 0 0 5px #B8473F"))
+    assert.ok(!html.includes("opacity:0.3"))
+    assert.ok(!html.includes("pointer-events:none"))
 })
 
-test("cells: today circled, past crossed out, hand blocks striped with Blocked, clashes say N stays, picks outlined", () => {
+test("cells: today circled, past crossed out, hand blocks striped with Blocked, clashes say N stays", () => {
     const cell = (day) => ({
         blockedBy: day === "2026-12-22" ? ["23"] : [],
         clash: day === "2026-12-30" ? 2 : 0,
         taken: day < "2026-12-19",
         free: false,
-        pickable: day >= "2026-12-19",
-        picked: day === "2026-12-23" || day === "2026-12-22",
-        pickedBlocked: day === "2026-12-22",
+        bookable: false,
     })
-    const html = renderMonth({ stays: [], blockMode: true, cell })
+    const html = renderMonth({ stays: [], cell })
     assert.ok(/bg-\[#B8473F\][^>]*>19</.test(html))
     assert.ok(/line-through[^>]*>18</.test(html))
     assert.ok(html.includes("repeating-linear-gradient"))
     assert.ok(html.includes(">Blocked<"))
     assert.ok(html.includes(">2 stays<"))
-    assert.ok(html.includes("Wed Dec 23, selected to block"))
-    assert.ok(html.includes("Tue Dec 22, blocked by hand, selected to unblock"))
-    assert.ok(html.includes("border:2px solid #C13515"))
-    assert.ok(html.includes("border:2px solid #222222"))
+    assert.ok(!html.includes("selected to"))
+    assert.ok(!html.includes("2px solid"))
+})
+
+test("an open night is a button that adds a booking; a taken night is not clickable", () => {
+    const cell = (day) => ({ blockedBy: [], clash: 0, taken: false, free: false, bookable: day === "2026-12-23" })
+    const html = renderMonth({ stays: [], cell })
+    const tag = (label) => html.match(new RegExp(`<button[^>]*aria-label="${label}"[^>]*>`))[0]
+    const open = tag("Wed Dec 23, add a booking")
+    assert.ok(!/ disabled=""/.test(open))
+    assert.ok(open.includes('title="Add a booking"'))
+    assert.ok(open.includes("cursor-pointer"))
+    const shut = tag("Thu Dec 24")
+    assert.ok(/ disabled=""/.test(shut))
+    assert.ok(shut.includes("cursor-default"))
+    assert.equal((html.match(/add a booking/g) || []).length, 1)
+})
+
+test("clicking an open night hands that night to onAddBooking", () => {
+    const { CalendarMonth } = require("../components/calendar-month.tsx")
+    const seen = []
+    // Walk the rendered element tree (no DOM): find the day cell's button and press it
+    const tree = CalendarMonth({
+        month: "2026-12", weeks: g.monthWeeks("2026-12"), today: "2026-12-19", stays: [], lanes: new Map(), houseOrder: [H23, H22], both: false,
+        shortName: (h) => h, selectedId: null, clashing: new Set(),
+        cell: (day) => ({ blockedBy: [], clash: 0, taken: false, free: false, bookable: day === "2026-12-23" }),
+        onPickStay: () => {}, onAddBooking: (day) => seen.push(day),
+    })
+    const cells = []
+    const walk = (node) => {
+        if (!node || typeof node !== "object") return
+        if (Array.isArray(node)) return node.forEach(walk)
+        if (node.props && node.props.day && node.props.onPick) cells.push(node)
+        walk(node.props && node.props.children)
+    }
+    walk(tree)
+    const dec23 = cells.find((c) => c.props.day === "2026-12-23")
+    const button = dec23.type(dec23.props)
+    assert.equal(button.type, "button")
+    assert.equal(button.props.disabled, false)
+    button.props.onClick()
+    assert.deepEqual(seen, ["2026-12-23"])
 })
 
 // A free night's cell is green: the cell holding a given day number, and whether it is
@@ -378,7 +438,7 @@ const GREEN = "background:#E3F3EA;border:1.5px solid #3E9B6A"
 const isGreen = (html, n) => dayCell(html, n).includes(GREEN)
 
 test("Both houses: a hand block reads '23 blocked'; a night free in both is green", () => {
-    const cell = (day) => ({ blockedBy: day === "2026-12-22" ? ["23"] : [], clash: 0, taken: false, free: day === "2026-12-23", pickable: false, picked: false, pickedBlocked: false })
+    const cell = (day) => ({ blockedBy: day === "2026-12-22" ? ["23"] : [], clash: 0, taken: false, free: day === "2026-12-23", bookable: false })
     const html = renderMonth({ stays: [], both: true, cell })
     assert.ok(html.includes(">23 blocked<"))
     assert.ok(isGreen(html, 23))
@@ -388,7 +448,7 @@ test("Both houses: a hand block reads '23 blocked'; a night free in both is gree
 })
 
 test("a past night is crossed out only when taken; a free night's cell is green, past or not", () => {
-    const cell = (day) => ({ blockedBy: [], clash: 0, taken: day === "2026-12-10", free: day === "2026-12-16" || day === "2026-12-24", pickable: false, picked: false, pickedBlocked: false })
+    const cell = (day) => ({ blockedBy: [], clash: 0, taken: day === "2026-12-10", free: day === "2026-12-16" || day === "2026-12-24", bookable: false })
     const html = renderMonth({ stays: [], cell })
     assert.ok(/line-through[^>]*>10</.test(html))
     assert.ok(!/line-through[^>]*>16</.test(html))
@@ -409,7 +469,7 @@ test("a past night is crossed out only when taken; a free night's cell is green,
 })
 
 test("a free night's day number is dark green and bold, never crossed out; the same on phones and desktop", () => {
-    const cell = (day) => ({ blockedBy: [], clash: 0, taken: false, free: day === "2026-12-16", pickable: false, picked: false, pickedBlocked: false })
+    const cell = (day) => ({ blockedBy: [], clash: 0, taken: false, free: day === "2026-12-16", bookable: false })
     const num = dayCell(renderMonth({ stays: [], cell }), 16).match(/<span class="([^"]*)" style="([^"]*)">16<\/span>/)
     assert.ok(num)
     const classes = num[1].split(/\s+/)
@@ -420,21 +480,22 @@ test("a free night's day number is dark green and bold, never crossed out; the s
 
 test("a cramped week (stacked bars) still shows free nights green", () => {
     const list = stays([booking("A", H23, "2026-12-28", "2027-01-02"), booking("B", H23, "2026-12-29", "2027-01-01")])
-    const cell = (day) => ({ blockedBy: [], clash: 0, taken: false, free: day === "2026-12-27" || day === "2026-12-03", pickable: false, picked: false, pickedBlocked: false })
+    const cell = (day) => ({ blockedBy: [], clash: 0, taken: false, free: day === "2026-12-27" || day === "2026-12-03", bookable: false })
     const html = renderMonth({ stays: list, cell })
     assert.ok(isGreen(html, 27) && isGreen(html, 3))
 })
 
-test("a picked free night: green fill under the pick outline; a free today keeps its circle", () => {
-    const cell = (day) => ({ blockedBy: [], clash: 0, taken: false, free: day === "2026-12-23" || day === "2026-12-19", pickable: true, picked: day === "2026-12-23", pickedBlocked: false })
-    const html = renderMonth({ stays: [], blockMode: true, cell })
-    assert.ok(dayCell(html, 23).includes("background:#E3F3EA;border:2px solid #222222"))
+test("a free night you can book: green fill, and clicking it adds a booking; a free today keeps its circle", () => {
+    const cell = (day) => ({ blockedBy: [], clash: 0, taken: false, free: day === "2026-12-23" || day === "2026-12-19", bookable: day === "2026-12-23" || day === "2026-12-19" })
+    const html = renderMonth({ stays: [], cell })
+    assert.ok(dayCell(html, 23).includes("background:#E3F3EA;border:1.5px solid #3E9B6A"))
+    assert.ok(html.includes("Wed Dec 23, free, add a booking"))
     assert.ok(/bg-\[#B8473F\][^>]*>19</.test(html))
-    assert.ok(html.includes("Sat Dec 19, today, free"))
+    assert.ok(html.includes("Sat Dec 19, today, free, add a booking"))
 })
 
 test("control: Blocked stays a desktop-only note with its old look", () => {
-    const cell = (day) => ({ blockedBy: day === "2026-12-22" ? ["23"] : [], clash: 0, taken: true, free: false, pickable: false, picked: false, pickedBlocked: false })
+    const cell = (day) => ({ blockedBy: day === "2026-12-22" ? ["23"] : [], clash: 0, taken: true, free: false, bookable: false })
     const html = renderMonth({ stays: [], cell })
     // Compared by what a desktop shows: hidden on phones; bold, small, bottom-left from sm up
     const note = html.match(/<span class="([^"]*)">Blocked</)[1].split(/\s+/)
@@ -461,10 +522,10 @@ test("a booking merged with Airbnb shows the house mark and says so; a Not avail
     const html = renderToStaticMarkup(
         React.createElement(CalendarMonth, {
             month, weeks: g.monthWeeks(month), today: "2026-12-19", stays: list, lanes: g.assignLanes(list), houseOrder: [H23, H22], both: true,
-            shortName: (h) => h.replace("house-", ""), blockMode: false, selectedId: null, clashing: new Set(),
+            shortName: (h) => h.replace("house-", ""), selectedId: null, clashing: new Set(),
             attention: new Set(["airbnb:house-22:2026-12-27:2026-12-30"]),
-            cell: () => ({ blockedBy: [], clash: 0, taken: false, free: false, pickable: false, picked: false, pickedBlocked: false }),
-            onPickStay: () => {}, onPickNight: () => {},
+            cell: () => ({ blockedBy: [], clash: 0, taken: false, free: false, bookable: false }),
+            onPickStay: () => {}, onAddBooking: () => {},
         })
     )
     assert.ok(html.includes("merged with an Airbnb reservation"))

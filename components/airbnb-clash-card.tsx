@@ -255,14 +255,14 @@ export function MergeCard({
 export function ClosedCard({
     houseLabel,
     stay,
-    recordHref,
+    onRecord,
     onLeaveOpen,
 }: {
     houseLabel: string
     /** A "Not available" piece: nights closed on Airbnb that are not recorded here */
     stay: CalendarStay
-    /** Add booking, filled in with the house and these dates */
-    recordHref: string
+    /** Opens the New booking form, filled in with the house and these dates */
+    onRecord: () => void
     onLeaveOpen: () => Promise<void>
 }) {
     const [busy, setBusy] = useState(false)
@@ -301,9 +301,9 @@ export function ClosedCard({
                     {error}
                 </p>
             )}
-            <a href={recordHref} className={`${PRIMARY} no-underline`}>
+            <button type="button" onClick={onRecord} className={PRIMARY}>
                 Record the booking for {span}
-            </a>
+            </button>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <button type="button" onClick={leave} disabled={busy} className={OUTLINE}>
                     {busy && <Loader2 className="h-4 w-4 animate-spin" />}

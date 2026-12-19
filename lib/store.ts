@@ -16,7 +16,7 @@ const BOOKING_COLUMNS = `
     price_per_night AS "pricePerNight", cleaning_fee AS "cleaningFee",
     service_fee AS "serviceFee", total, total_rwf AS "totalRwf",
     momo_transaction_id AS "momoTransactionId", special_requests AS "specialRequests",
-    status, source, created_at AS "createdAt"`
+    note, status, source, created_at AS "createdAt"`
 
 function toBooking(row: any): Booking {
     const { source, createdAt, ...rest } = row
@@ -50,14 +50,15 @@ export async function insertBooking(data: Omit<Booking, "id" | "createdAt">, tx:
         `INSERT INTO bookings (
             id, house, house_name, guest_name, guest_email, guest_phone, check_in, check_out,
             nights, guests, price_per_night, cleaning_fee, service_fee, total, total_rwf,
-            momo_transaction_id, special_requests, status, source, free_nights
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+            momo_transaction_id, special_requests, status, source, free_nights, note
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
         RETURNING ${BOOKING_COLUMNS}`,
         [
             id, data.house, data.houseName, data.guestName, data.guestEmail, data.guestPhone,
             data.checkIn, data.checkOut, data.nights, data.guests, data.pricePerNight,
             data.cleaningFee, data.serviceFee, data.total, data.totalRwf,
             data.momoTransactionId, data.specialRequests, data.status, data.source ?? null, data.freeNights ?? 0,
+            data.note ?? "",
         ]
     )
     return toBooking(rows[0])
@@ -104,6 +105,12 @@ export async function setBookingGuest(id: string, guest: Pick<Booking, "guestNam
         `UPDATE bookings SET guest_name = $2, guests = $3 WHERE id = $1 RETURNING ${BOOKING_COLUMNS}`,
         [id, guest.guestName, guest.guests]
     )
+    return rows.length > 0 ? toBooking(rows[0]) : null
+}
+
+/** Set the host's note on a booking. Null when the booking does not exist. */
+export async function setBookingNote(id: string, note: string, tx: Db = db): Promise<Booking | null> {
+    const { rows } = await tx.query(`UPDATE bookings SET note = $2 WHERE id = $1 RETURNING ${BOOKING_COLUMNS}`, [id, note])
     return rows.length > 0 ? toBooking(rows[0]) : null
 }
 

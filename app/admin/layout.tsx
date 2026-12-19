@@ -11,7 +11,6 @@ import {
     CalendarDays,
     BookOpen,
     ClipboardList,
-    CirclePlus,
     Receipt,
     TrendingUp,
     Home,
@@ -30,13 +29,14 @@ const jakarta = localFont({
     display: "swap",
 })
 
+// The Calendar is the back office's home: first here, and where the logo and login go.
+// Bookings are added on it (Add booking was folded in).
 const navItems = [
+    { href: "/admin/calendar", label: "Calendar", icon: CalendarDays, exact: false },
     { href: "/admin/insights", label: "Insights", icon: TrendingUp, exact: false },
-    { href: "/admin/add", label: "Add booking", icon: CirclePlus, exact: false },
     { href: "/admin/expenses", label: "Expenses", icon: Receipt, exact: false },
     { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
     { href: "/admin/bookings", label: "Bookings", icon: BookOpen, exact: false },
-    { href: "/admin/calendar", label: "Calendar", icon: CalendarDays, exact: false },
     { href: "/admin/listing", label: "Listing", icon: ClipboardList, exact: false },
     { href: "/admin/emails", label: "Emails", icon: Mail, exact: false },
 ]
@@ -63,7 +63,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 <div className="px-4 sm:px-6">
                     <div className="flex h-16 items-center justify-between">
                         {/* Logo */}
-                        <Link href="/admin/insights" className="flex items-center gap-2">
+                        <Link href="/admin/calendar" className="flex items-center gap-2">
                             <span className="text-[22px] font-bold tracking-[-0.02em] text-foreground">
                                 Velstays
                             </span>
