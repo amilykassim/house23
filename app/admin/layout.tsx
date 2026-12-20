@@ -1,23 +1,11 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import localFont from "next/font/local"
 import { motion } from "motion/react"
-
-import {
-    LayoutDashboard,
-    CalendarDays,
-    BookOpen,
-    ClipboardList,
-    Receipt,
-    TrendingUp,
-    Home,
-    Mail,
-    Menu,
-    X,
-} from "lucide-react"
+import { preventIOSAutoZoom } from "@/lib/ios-zoom"
 
 // The back office uses its own face; overriding --font-sans re-points every
 // font utility inside the admin shell. The file is self-hosted so the build
@@ -32,19 +20,31 @@ const jakarta = localFont({
 // The Calendar is the back office's home: first here, and where the logo and login go.
 // Bookings are added on it (Add booking was folded in).
 const navItems = [
-    { href: "/admin/calendar", label: "Calendar", icon: CalendarDays, exact: false },
-    { href: "/admin/insights", label: "Insights", icon: TrendingUp, exact: false },
-    { href: "/admin/expenses", label: "Expenses", icon: Receipt, exact: false },
-    { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
-    { href: "/admin/bookings", label: "Bookings", icon: BookOpen, exact: false },
-    { href: "/admin/listing", label: "Listing", icon: ClipboardList, exact: false },
-    { href: "/admin/emails", label: "Emails", icon: Mail, exact: false },
+    { href: "/admin/calendar", label: "Calendar", exact: false },
+    { href: "/admin/insights", label: "Insights", exact: false },
+    { href: "/admin/expenses", label: "Expenses", exact: false },
+    { href: "/admin", label: "Dashboard", exact: true },
+    { href: "/admin/bookings", label: "Bookings", exact: false },
+    { href: "/admin/listing", label: "Listing", exact: false },
+    { href: "/admin/emails", label: "Emails", exact: false },
 ]
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
     const pathname = usePathname()
     const [scrolled, setScrolled] = useState(false)
-    const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+    // Phones: the row of page pills, scrolled so the open page is in view
+    const phoneNav = useRef<HTMLElement>(null)
+
+    // iPhone: no zooming in when a field is tapped (lib/ios-zoom.ts)
+    useEffect(() => preventIOSAutoZoom(document, navigator), [])
+
+    useEffect(() => {
+        const row = phoneNav.current
+        const active = row?.querySelector<HTMLElement>('[aria-current="page"]')
+        if (!row || !active) return
+        // Centre it, without scrolling the page itself
+        row.scrollLeft = active.offsetLeft - (row.clientWidth - active.offsetWidth) / 2
+    }, [pathname])
 
     useEffect(() => {
         const handleScroll = () => {
@@ -62,8 +62,39 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             >
                 <div className="px-4 sm:px-6">
                     <div className="flex h-16 items-center justify-between">
+                        {/* Phones: the pages as a row of pills that scrolls sideways, in place of a menu */}
+                        <nav
+                            ref={phoneNav}
+                            aria-label="Back office"
+                            className="md:hidden -mx-4 px-4 flex-1 min-w-0 flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                        >
+                            {navItems.map((item) => {
+                                const isActive = item.exact ? pathname === item.href : pathname.startsWith(item.href)
+                                return (
+                                    <Link
+                                        key={item.href}
+                                        href={item.href}
+                                        aria-current={isActive ? "page" : undefined}
+                                        className={`relative shrink-0 px-4 py-2.5 rounded-full text-[15px] whitespace-nowrap transition-colors ${isActive ? "font-semibold text-foreground" : "font-medium text-muted-foreground"}`}
+                                    >
+                                        {isActive && (
+                                            <motion.span
+                                                layoutId="admin-phone-nav-pill"
+                                                className="absolute inset-0 rounded-full bg-muted"
+                                                transition={{ type: "spring", stiffness: 420, damping: 36 }}
+                                            />
+                                        )}
+                                        <span className="relative">{item.label}</span>
+                                    </Link>
+                                )
+                            })}
+                            <Link href="/" className="shrink-0 px-4 py-2.5 rounded-full text-[15px] font-medium whitespace-nowrap text-muted-foreground">
+                                Website
+                            </Link>
+                        </nav>
+
                         {/* Logo */}
-                        <Link href="/admin/calendar" className="flex items-center gap-2">
+                        <Link href="/admin/calendar" className="hidden md:flex items-center gap-2">
                             <span className="text-[22px] font-bold tracking-[-0.02em] text-foreground">
                                 Velstays
                             </span>
@@ -109,57 +140,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                             </Link>
                         </div>
 
-                        {/* Mobile Menu Button */}
-                        <button
-                            className="md:hidden p-2 text-foreground"
-                            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                            aria-label="Toggle menu"
-                        >
-                            {mobileMenuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
-                        </button>
                     </div>
                 </div>
-
-                {/* Mobile Menu */}
-                {mobileMenuOpen && (
-                    <div className="md:hidden bg-background border-t border-border">
-                        <div className="px-4 py-4 space-y-1">
-                            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground px-2 pt-2 pb-1">
-                                Admin
-                            </p>
-                            {navItems.map((item) => {
-                                const isActive = item.exact
-                                    ? pathname === item.href
-                                    : pathname.startsWith(item.href)
-                                return (
-                                    <Link
-                                        key={item.href}
-                                        href={item.href}
-                                        className={`flex items-center gap-3 text-base font-medium transition-colors py-2 px-2 rounded-lg ${isActive
-                                            ? "text-foreground bg-muted"
-                                            : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
-                                            }`}
-                                        onClick={() => setMobileMenuOpen(false)}
-                                    >
-                                        <item.icon className="h-4 w-4" />
-                                        {item.label}
-                                    </Link>
-                                )
-                            })}
-
-                                <div className="border-t border-border my-3" />
-
-                            <Link
-                                href="/"
-                                className="flex items-center gap-3 text-base font-medium text-muted-foreground hover:text-foreground transition-colors py-2 px-2 rounded-lg hover:bg-muted/50"
-                                onClick={() => setMobileMenuOpen(false)}
-                            >
-                                <Home className="h-4 w-4" />
-                                Back to Website
-                            </Link>
-                        </div>
-                    </div>
-                )}
             </header>
 
             {/* Page content — offset for fixed header */}
