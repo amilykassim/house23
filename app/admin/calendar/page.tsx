@@ -1,7 +1,6 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { addMonths, format, parseISO } from "date-fns"
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Home, Lock, RefreshCw, Settings, TriangleAlert, Unlock } from "lucide-react"
 import { toast } from "sonner"
@@ -85,18 +84,6 @@ export default function AdminCalendarPage() {
     // Phones: the picked stay shows in a bottom sheet instead of the side column
     const narrow = useNarrow()
     const [sheetOpen, setSheetOpen] = useState(false)
-    // Once the house switch scrolls up under the top bar, a copy floats below it
-    const switchRef = useRef<HTMLDivElement>(null)
-    const [switchGone, setSwitchGone] = useState(false)
-    const still = useReducedMotion()
-    useEffect(() => {
-        const el = switchRef.current
-        if (!el || typeof IntersectionObserver === "undefined") return
-        // The admin top bar is 64px tall
-        const io = new IntersectionObserver(([e]) => setSwitchGone(!e.isIntersecting && e.boundingClientRect.top < 64), { rootMargin: "-64px 0px 0px 0px" })
-        io.observe(el)
-        return () => io.disconnect()
-    }, [])
     const [month, setMonth] = useState(todayKey.slice(0, 7))
     const [monthDir, setMonthDir] = useState<"next" | "prev">("next")
     const [bookings, setBookings] = useState<Booking[]>([])
@@ -485,14 +472,15 @@ export default function AdminCalendarPage() {
         {/* Outside the zoomed page, so it sits right under the top bar */}
         <PullIndicator pull={pull} refreshing={refreshing} />
         {/* zoom scales the whole page down a notch on every screen size */}
-        <div className="[zoom:0.88] px-4 pt-7 sm:pt-12 pb-14 max-w-[1360px] mx-auto flex flex-col gap-6">
-            <div {...rise(0)} className="m-rise flex flex-wrap items-end justify-between gap-4">
-                <div className="flex flex-col gap-1">
-                    <h1 className="text-[28px] sm:text-[34px] leading-tight font-bold tracking-[-0.02em] text-foreground">Calendar</h1>
-                    <p className="text-[15px] text-muted-foreground">Website bookings, Airbnb reservations and blocked nights in one place</p>
-                </div>
-                {/* As wide as the side column below it, halves equal */}
-                <div ref={switchRef} className="w-full sm:w-[340px] max-w-full overflow-x-auto rounded-full">
+        {/* The page starts below the floating house switch, so at rest it covers nothing */}
+        <div className="[zoom:0.88] px-4 pt-[80px] pb-14 max-w-[1360px] mx-auto flex flex-col gap-6">
+            <h1 {...rise(0)} className="m-rise text-[28px] sm:text-[34px] leading-tight font-bold tracking-[-0.02em] text-foreground">
+                Calendar
+            </h1>
+
+            {/* The house switch: always floating under the top bar */}
+            <div className="fixed z-40 top-[84px] left-0 right-0 flex justify-center px-4 pointer-events-none">
+                <div className="pointer-events-auto w-full max-w-[340px] rounded-full shadow-[0_8px_24px_rgba(0,0,0,0.16)]">
                     <SegmentedControl
                         className="w-full"
                         itemClassName="flex-1 px-4 sm:px-[18px] whitespace-nowrap"
@@ -503,48 +491,28 @@ export default function AdminCalendarPage() {
                 </div>
             </div>
 
-            {/* The same switch, floating under the top bar while the one above is scrolled away */}
-            <AnimatePresence>
-                {switchGone && (
-                    <motion.div
-                        className="fixed z-40 top-[84px] left-0 right-0 flex justify-center px-4 pointer-events-none"
-                        initial={{ opacity: 0, y: still ? 0 : -12 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: still ? 0 : -12 }}
-                        transition={{ duration: still ? 0 : 0.2 }}
-                    >
-                        <div className="pointer-events-auto w-full max-w-[340px] rounded-full shadow-[0_8px_24px_rgba(0,0,0,0.16)]">
-                            <SegmentedControl
-                                className="w-full"
-                                itemClassName="flex-1 px-4 sm:px-[18px] whitespace-nowrap"
-                                options={houses.map((h) => ({ id: h.slug, label: h.name }))}
-                                value={view}
-                                onChange={pickView}
-                            />
-                        </div>
-                    </motion.div>
-                )}
-            </AnimatePresence>
-
             {/* On a phone the row dissolves so Coming up can sit between the month and Airbnb sync */}
             <div className="flex flex-wrap gap-6 items-start max-md:contents">
                 <div {...rise(1)} className="m-rise flex-[999_1_640px] min-w-0 flex flex-col gap-6 max-md:order-1">
                     {/* The month */}
                     <section aria-label="Month calendar" className={`${CARD} p-3.5 sm:px-6 sm:py-5 flex flex-col gap-3`}>
-                        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                            <h2 className="text-2xl sm:text-[34px] font-extrabold tracking-[-0.03em] text-foreground mr-1">{format(parseISO(`${month}-01`), "MMMM yyyy")}</h2>
-                            <button type="button" onClick={() => goMonth(-1)} aria-label="Previous month" className={ROUND_ARROW}>
-                                <ChevronLeft className="h-4 w-4" />
-                            </button>
-                            <button type="button" onClick={() => goMonth(1)} aria-label="Next month" className={ROUND_ARROW}>
-                                <ChevronRight className="h-4 w-4" />
-                            </button>
-                            {month !== todayKey.slice(0, 7) && (
-                                <button type="button" onClick={() => setMonth(todayKey.slice(0, 7))} className={TEXT_LINK}>
-                                    Today
+                        <div className="flex flex-col gap-0.5">
+                            {/* The month on the left, Today and the arrows held to the right */}
+                            <div className="flex items-center gap-2 sm:gap-3">
+                                <h2 className="flex-1 min-w-0 truncate text-2xl sm:text-[34px] font-extrabold tracking-[-0.03em] text-foreground">{format(parseISO(`${month}-01`), "MMMM yyyy")}</h2>
+                                {month !== todayKey.slice(0, 7) && (
+                                    <button type="button" onClick={() => setMonth(todayKey.slice(0, 7))} className={TEXT_LINK}>
+                                        Today
+                                    </button>
+                                )}
+                                <button type="button" onClick={() => goMonth(-1)} aria-label="Previous month" className={ROUND_ARROW}>
+                                    <ChevronLeft className="h-4 w-4" />
                                 </button>
-                            )}
-                            <span className="flex-1 min-w-[180px] text-sm text-muted-foreground">{loading ? "" : takenText}</span>
+                                <button type="button" onClick={() => goMonth(1)} aria-label="Next month" className={ROUND_ARROW}>
+                                    <ChevronRight className="h-4 w-4" />
+                                </button>
+                            </div>
+                            <span className="min-h-5 text-sm text-muted-foreground">{loading ? "" : takenText}</span>
                         </div>
 
                         {upcomingClashes.map((c) => {
@@ -894,12 +862,9 @@ function ComingUp({
     return (
         <section aria-labelledby="coming-up" className={`${CARD} overflow-hidden`}>
             <div className="px-5 sm:px-6 pt-[18px] pb-3.5 flex flex-wrap items-end justify-between gap-2 border-b border-[#EBEBEB]">
-                <div className="flex flex-col gap-0.5">
-                    <h3 id="coming-up" className="text-lg font-bold text-foreground">
-                        {title}
-                    </h3>
-                    <span className="text-[13px] text-muted-foreground">From today on · stays, Airbnb reservations and nights you blocked</span>
-                </div>
+                <h3 id="coming-up" className="text-lg font-bold text-foreground">
+                    {title}
+                </h3>
                 <span className="text-[13px] font-semibold text-muted-foreground tabular-nums">
                     {plural(stayCount, "stay")} · {blockedCount === 1 ? "1 blocked stretch" : `${blockedCount} blocked stretches`}
                 </span>

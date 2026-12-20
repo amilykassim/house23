@@ -212,13 +212,13 @@ test("the Stays / Block dates switch and block mode are gone; Coming up still un
     assert.ok(page.includes("unblockWithUndo({"))
 })
 
-test("layout: Coming up sits below both columns; the house switch is as wide as the side column", () => {
+test("layout: Coming up sits below both columns; the floating house switch is as wide as the side column", () => {
     const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
     const side = page.indexOf('className="m-rise flex-[1_1_340px]')
     const coming = page.indexOf("<ComingUp ")
     assert.ok(side > 0 && coming > side, "Coming up comes after the side column")
     assert.equal(page.split("<ComingUp ").length - 1, 1)
-    assert.ok(page.includes('className="w-full sm:w-[340px] max-w-full overflow-x-auto rounded-full"'))
+    assert.ok(page.includes('className="pointer-events-auto w-full max-w-[340px] rounded-full')) 
     assert.ok(page.includes('itemClassName="flex-1 px-4 sm:px-[18px] whitespace-nowrap"'))
 })
 
@@ -263,16 +263,25 @@ test("phones: Coming up sits between the month and Airbnb sync; wider screens ke
     assert.ok(page.includes('className="m-rise flex-[1_1_340px] min-w-0 flex flex-col gap-6 max-md:order-3"'))
 })
 
-test("the house switch floats under the top bar once scrolled away, on every screen, and drives the same view", () => {
+test("one house switch, always floating under the top bar, on every screen; the page starts below it", () => {
     const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
-    assert.ok(page.includes('<div ref={switchRef} className="w-full sm:w-[340px] max-w-full overflow-x-auto rounded-full">'))
-    assert.ok(page.includes('setSwitchGone(!e.isIntersecting && e.boundingClientRect.top < 64), { rootMargin: "-64px 0px 0px 0px" }'))
-    assert.ok(page.includes('{switchGone && ('))
-    assert.ok(page.includes('className="fixed z-40 top-[84px] left-0 right-0 flex justify-center px-4 pointer-events-none"'))
-    // Both switches share the same value and handler
-    assert.equal(page.match(/value=\{view\}\s*onChange=\{pickView\}/g).length, 2)
-    // No movement with Reduce Motion
-    assert.ok(page.includes("initial={{ opacity: 0, y: still ? 0 : -12 }}"))
+    assert.ok(page.includes('<div className="fixed z-40 top-[84px] left-0 right-0 flex justify-center px-4 pointer-events-none">'))
+    assert.ok(page.includes('<div className="pointer-events-auto w-full max-w-[340px] rounded-full shadow-[0_8px_24px_rgba(0,0,0,0.16)]">'))
+    // Only one switch, and no scroll watcher to show or hide it
+    assert.equal(page.match(/value=\{view\}\s*onChange=\{pickView\}/g).length, 1)
+    for (const gone of ["switchRef", "switchGone", "IntersectionObserver", "AnimatePresence"]) assert.ok(!page.includes(gone), gone)
+    // Room at the top so the floating switch covers nothing at rest
+    assert.ok(page.includes('<div className="[zoom:0.88] px-4 pt-[80px] pb-14 max-w-[1360px] mx-auto flex flex-col gap-6">'))
+})
+
+test("less noise: no page description, no Coming up description; month arrows held to the right", () => {
+    const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
+    assert.ok(!page.includes("Website bookings, Airbnb reservations and blocked nights in one place"))
+    assert.ok(!page.includes("From today on · stays, Airbnb reservations and nights you blocked"))
+    // The month name takes the free width, so Today and the arrows sit at the right end
+    assert.ok(/<h2 className="flex-1 min-w-0 truncate[^"]*">\{format\(parseISO\(`\$\{month\}-01`\), "MMMM yyyy"\)\}<\/h2>\s*\{month !== todayKey\.slice\(0, 7\) && \([\s\S]{0,300}Today[\s\S]{0,200}aria-label="Previous month"[\s\S]{0,400}aria-label="Next month"/.test(page))
+    // The nights-taken line stays, under the month
+    assert.ok(page.includes('<span className="min-h-5 text-sm text-muted-foreground">{loading ? "" : takenText}</span>'))
 })
 
 test("the Airbnb sync card has no 'Imported from Airbnb' list", () => {
