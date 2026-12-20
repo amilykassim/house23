@@ -690,7 +690,7 @@ export default function AdminCalendarPage() {
                 )}
             </AdminModal>
 
-            <AdminModal open={!!adding} onClose={() => setAdding(null)} labelledBy="new-booking" title="New booking">
+            <AdminModal open={!!adding} onClose={() => setAdding(null)} labelledBy="new-booking" title="New booking" width="max-w-[440px]">
                 {adding && (
                     <AddBookingForm
                         key={`${adding.house}|${adding.checkIn}|${adding.checkOut}`}

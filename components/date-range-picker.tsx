@@ -140,6 +140,8 @@ interface DateRangePickerProps {
     allowSameDay?: boolean
     /** Rendered between the two cards and the calendar */
     summary?: ReactNode
+    /** Smaller date cards, for a tight form such as New booking */
+    compact?: boolean
 }
 
 /**
@@ -157,6 +159,7 @@ export function DateRangePicker({
     unavailable,
     allowSameDay = false,
     summary,
+    compact = false,
 }: DateRangePickerProps) {
     // Which date the open calendar is picking; null = calendar closed
     const [picking, setPicking] = useState<"start" | "end" | null>(null)
@@ -215,20 +218,24 @@ export function DateRangePicker({
     }, [month, unavailable, picking, start])
 
     const cardClass = (active: boolean) =>
-        `min-w-0 text-left px-3.5 sm:px-[17px] py-[15px] rounded-2xl border-2 bg-card flex flex-col gap-1.5 ${active ? "border-foreground" : "border-[#B0B0B0]"}`
+        compact
+            ? `min-w-0 text-left px-3 py-2 rounded-xl border bg-card flex flex-col ${active ? "border-foreground ring-1 ring-foreground" : "border-[#B0B0B0]"}`
+            : `min-w-0 text-left px-3.5 sm:px-[17px] py-[15px] rounded-2xl border-2 bg-card flex flex-col gap-1.5 ${active ? "border-foreground" : "border-[#B0B0B0]"}`
+    const labelClass = compact ? "text-xs font-semibold text-muted-foreground" : "text-[13px] font-semibold text-muted-foreground"
+    const valueClass = compact ? "text-[15px] leading-6 font-medium" : "text-[17px] font-medium"
 
     return (
-        <div className="flex flex-col gap-3">
-            <div className="grid grid-cols-2 gap-3">
+        <div className={`flex flex-col ${compact ? "gap-2" : "gap-3"}`}>
+            <div className={`grid grid-cols-2 ${compact ? "gap-2" : "gap-3"}`}>
                 <button type="button" onClick={openStart} aria-expanded={picking === "start"} className={cardClass(picking === "start")}>
-                    <span className="text-[13px] font-semibold text-muted-foreground">{startLabel}</span>
-                    <span className={`text-[17px] font-medium ${start ? "text-foreground" : "text-muted-foreground"}`}>
+                    <span className={labelClass}>{startLabel}</span>
+                    <span className={`${valueClass} ${start ? "text-foreground" : "text-muted-foreground"}`}>
                         {start ? dayLabel(start) : "Add date"}
                     </span>
                 </button>
                 <button type="button" onClick={openEnd} aria-expanded={picking === "end"} className={cardClass(picking === "end")}>
-                    <span className="text-[13px] font-semibold text-muted-foreground">{endLabel}</span>
-                    <span className={`text-[17px] font-medium ${end ? "text-foreground" : "text-muted-foreground"}`}>
+                    <span className={labelClass}>{endLabel}</span>
+                    <span className={`${valueClass} ${end ? "text-foreground" : "text-muted-foreground"}`}>
                         {end ? dayLabel(end) : "Add date"}
                     </span>
                 </button>

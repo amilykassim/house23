@@ -21,8 +21,11 @@ type CheckState = "checking" | "ok" | "failed"
 
 const DEFAULT_GUESTS = 2
 const MAX_GUESTS = 20
-const BOX = "rounded-2xl border border-[#B0B0B0] bg-card px-5 py-[14px]"
-const ROUND = "h-10 w-10 rounded-full border border-[#B0B0B0] flex items-center justify-center text-foreground hover:bg-[#F7F7F7] disabled:opacity-40 disabled:hover:bg-transparent"
+const BOX = "min-w-0 rounded-xl border border-[#B0B0B0] bg-card px-3 py-2"
+const FOCUS = "focus-within:border-foreground focus-within:ring-1 focus-within:ring-foreground"
+const LABEL = "text-xs font-semibold text-muted-foreground"
+const VALUE = "text-[15px] leading-6 text-foreground"
+const ROUND = "h-8 w-8 rounded-full border border-[#B0B0B0] flex items-center justify-center text-foreground hover:bg-[#F7F7F7] disabled:opacity-40 disabled:hover:bg-transparent"
 
 // What the "Booking saved" report shows
 interface SavedBooking {
@@ -170,135 +173,161 @@ export function AddBookingForm({
     }
 
     return (
-        <div className="px-5 sm:px-6 py-5 flex flex-col gap-5">
-            <SegmentedControl
-                className="self-start"
-                itemClassName="px-[22px]"
-                options={houses.map((h) => ({ id: h.slug, label: h.name }))}
-                value={house}
-                onChange={pickHouse}
-            />
-
-            <DateRangePicker
-                key={pickerKey}
-                startLabel="Check-in"
-                endLabel="Check-out"
-                start={checkIn}
-                end={checkOut}
-                onChange={(start, end) => {
-                    setCheckIn(start)
-                    setCheckOut(end)
-                }}
-                unavailable={takenOf(house)}
-                summary={
-                    <p className="text-[15px] text-muted-foreground">
-                        {nights > 0 && checkIn && checkOut
-                            ? `${dayLabel(checkIn)} to ${dayLabel(checkOut)} · ${nights} night${nights === 1 ? "" : "s"}${free > 0 ? ` · ${free} free` : ""}`
-                            : "Tap a card to pick the dates."}
-                    </p>
-                }
-            />
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className={`${BOX} flex flex-col gap-0.5 focus-within:border-foreground focus-within:ring-1 focus-within:ring-foreground`}>
-                    <span className="text-[13px] font-semibold text-muted-foreground">Guest name</span>
-                    <input
-                        type="text"
-                        value={guestName}
-                        onChange={(e) => setGuestName(e.target.value)}
-                        placeholder="Optional"
-                        autoComplete="off"
-                        maxLength={80}
-                        className="w-full bg-transparent text-[17px] leading-7 text-foreground placeholder:text-[#B0B0B0] outline-none"
-                    />
-                </label>
-                <div className={`${BOX} flex items-center justify-between gap-3`}>
-                    <div className="flex flex-col gap-0.5">
-                        <span className="text-[13px] font-semibold text-muted-foreground">Guests</span>
-                        <span className="text-[17px] leading-7 text-foreground" aria-live="polite">
-                            {guests}
-                        </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                        <button type="button" aria-label="One guest fewer" onClick={() => setGuests((n) => Math.max(1, n - 1))} disabled={guests <= 1} className={ROUND}>
-                            <Minus className="h-4 w-4" />
-                        </button>
-                        <button type="button" aria-label="One guest more" onClick={() => setGuests((n) => Math.min(MAX_GUESTS, n + 1))} disabled={guests >= MAX_GUESTS} className={ROUND}>
-                            <Plus className="h-4 w-4" />
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            <div className={`${BOX} flex items-center justify-between gap-3`}>
-                <div className="flex flex-col gap-0.5">
-                    <span className="text-[13px] font-semibold text-muted-foreground">Free nights</span>
-                    <span className="text-[17px] leading-7 text-foreground" aria-live="polite">
-                        {free === 0 ? "None" : `${free} of ${nights}, ${paidNights} paid`}
-                    </span>
-                </div>
-                <div className="flex items-center gap-2">
-                    <button type="button" aria-label="One free night fewer" onClick={() => setFreeNights(Math.max(0, free - 1))} disabled={free <= 0} className={ROUND}>
-                        <Minus className="h-4 w-4" />
-                    </button>
-                    <button type="button" aria-label="One free night more" onClick={() => setFreeNights(Math.min(maxFree, free + 1))} disabled={free >= maxFree} className={ROUND}>
-                        <Plus className="h-4 w-4" />
-                    </button>
-                </div>
-            </div>
-
-            <div className="flex flex-col gap-3">
-                <label className="rounded-2xl border border-[#B0B0B0] bg-card px-5 py-[18px] flex flex-col gap-0.5 focus-within:border-foreground focus-within:ring-1 focus-within:ring-foreground">
-                    <span className="text-[13px] font-semibold text-muted-foreground">Amount paid</span>
-                    <input
-                        type="number"
-                        min="0"
-                        inputMode="numeric"
-                        value={amount}
-                        onChange={(e) => setAmount(e.target.value)}
-                        placeholder="0"
-                        className="w-full bg-transparent text-[34px] leading-tight font-semibold text-foreground placeholder:text-[#B0B0B0] outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                    />
-                    <span className="text-[13px] text-muted-foreground">RWF</span>
-                </label>
-                <div>
-                    <button
-                        type="button"
-                        onClick={() => nights > 0 && setAmount(String(setPriceRwf))}
-                        disabled={nights === 0}
-                        className="min-h-11 px-4 rounded-full border border-[#B0B0B0] bg-card text-sm font-semibold text-foreground hover:bg-[#F7F7F7] disabled:hover:bg-card"
-                    >
-                        {nights > 0 ? `Use the set price · ${paidNights} × ${ADMIN_NIGHTLY_PRICE_RWF.toLocaleString("en-US")} RWF` : "Pick the dates to see the set price"}
-                    </button>
-                </div>
-            </div>
-
-            <label className={`${BOX} flex flex-col gap-0.5 focus-within:border-foreground focus-within:ring-1 focus-within:ring-foreground`}>
-                <span className="text-[13px] font-semibold text-muted-foreground">Note · only you see it</span>
-                <textarea
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    maxLength={NOTE_MAX}
-                    rows={2}
-                    placeholder="Optional"
-                    className="w-full resize-y bg-transparent text-[17px] leading-7 text-foreground placeholder:text-[#B0B0B0] outline-none"
+        <div className="flex flex-col">
+            <div className="px-4 sm:px-5 pt-4 pb-3 flex flex-col gap-3">
+                <SegmentedControl
+                    className="w-full"
+                    itemClassName="flex-1 px-3"
+                    options={houses.map((h) => ({ id: h.slug, label: h.name }))}
+                    value={house}
+                    onChange={pickHouse}
                 />
-            </label>
 
-            <div className="border-t border-[#EBEBEB] pt-4 flex justify-between gap-4 text-[15px]">
-                <span className="text-muted-foreground">Total</span>
-                <span className="font-semibold text-foreground text-right">{paid > 0 ? `${paid.toLocaleString("en-US")} RWF` : "needs an amount"}</span>
+                <DateRangePicker
+                    key={pickerKey}
+                    compact
+                    startLabel="Check-in"
+                    endLabel="Check-out"
+                    start={checkIn}
+                    end={checkOut}
+                    onChange={(start, end) => {
+                        setCheckIn(start)
+                        setCheckOut(end)
+                    }}
+                    unavailable={takenOf(house)}
+                    summary={
+                        <p className="text-[13px] text-muted-foreground">
+                            {nights > 0 && checkIn && checkOut
+                                ? `${dayLabel(checkIn)} to ${dayLabel(checkOut)} · ${nights} night${nights === 1 ? "" : "s"}${free > 0 ? ` · ${free} free` : ""}`
+                                : "Tap a card to pick the dates."}
+                        </p>
+                    }
+                />
+
+                <div className="grid grid-cols-2 gap-2">
+                    <label className={`${BOX} flex flex-col ${FOCUS}`}>
+                        <span className={LABEL}>Guest name</span>
+                        <input
+                            type="text"
+                            value={guestName}
+                            onChange={(e) => setGuestName(e.target.value)}
+                            placeholder="Optional"
+                            autoComplete="off"
+                            maxLength={80}
+                            className={`${VALUE} w-full min-w-0 bg-transparent placeholder:text-[#B0B0B0] outline-none`}
+                        />
+                    </label>
+                    <Stepper
+                        label="Guests"
+                        value={String(guests)}
+                        onLess={() => setGuests((n) => Math.max(1, n - 1))}
+                        onMore={() => setGuests((n) => Math.min(MAX_GUESTS, n + 1))}
+                        lessDisabled={guests <= 1}
+                        moreDisabled={guests >= MAX_GUESTS}
+                        lessLabel="One guest fewer"
+                        moreLabel="One guest more"
+                    />
+                    <Stepper
+                        label="Free nights"
+                        value={free === 0 ? "None" : String(free)}
+                        onLess={() => setFreeNights(Math.max(0, free - 1))}
+                        onMore={() => setFreeNights(Math.min(maxFree, free + 1))}
+                        lessDisabled={free <= 0}
+                        moreDisabled={free >= maxFree}
+                        lessLabel="One free night fewer"
+                        moreLabel="One free night more"
+                    />
+                    <label className={`${BOX} flex flex-col ${FOCUS}`}>
+                        <span className={LABEL}>Amount paid</span>
+                        <span className="flex items-baseline gap-1">
+                            <input
+                                type="number"
+                                min="0"
+                                inputMode="numeric"
+                                value={amount}
+                                onChange={(e) => setAmount(e.target.value)}
+                                placeholder="0"
+                                className={`${VALUE} w-full min-w-0 bg-transparent font-semibold placeholder:text-[#B0B0B0] outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+                            />
+                            <span className="shrink-0 text-xs text-muted-foreground">RWF</span>
+                        </span>
+                    </label>
+                </div>
+
+                <button
+                    type="button"
+                    onClick={() => nights > 0 && setAmount(String(setPriceRwf))}
+                    disabled={nights === 0}
+                    className="self-end -my-1 min-h-9 px-1 text-[13px] font-semibold text-foreground underline underline-offset-2 disabled:no-underline disabled:text-muted-foreground"
+                >
+                    {nights > 0 ? `Use the set price · ${paidNights} × ${ADMIN_NIGHTLY_PRICE_RWF.toLocaleString("en-US")} RWF` : "Pick the dates to see the set price"}
+                </button>
+
+                <label className={`${BOX} flex flex-col ${FOCUS}`}>
+                    <span className={LABEL}>Note · only you see it</span>
+                    <textarea
+                        value={note}
+                        onChange={(e) => setNote(e.target.value)}
+                        maxLength={NOTE_MAX}
+                        rows={1}
+                        placeholder="Optional"
+                        className={`${VALUE} w-full resize-y bg-transparent placeholder:text-[#B0B0B0] outline-none`}
+                    />
+                </label>
             </div>
 
-            <button
-                type="button"
-                onClick={handleSave}
-                disabled={!canSave}
-                className="min-h-13 rounded-xl bg-primary text-primary-foreground text-base font-bold flex items-center justify-center gap-2 hover:bg-primary/90 transition-colors disabled:opacity-45 disabled:hover:bg-primary"
-            >
-                {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-                Save booking
-            </button>
+            {/* Stays in view at the foot of the modal while the form scrolls */}
+            <div className="sticky bottom-0 bg-card px-4 sm:px-5 pt-2 pb-4 rounded-b-3xl">
+                <button
+                    type="button"
+                    onClick={handleSave}
+                    disabled={!canSave}
+                    className="w-full min-h-12 rounded-xl bg-primary text-primary-foreground text-[15px] font-bold flex items-center justify-center gap-2 hover:bg-primary/90 transition-colors disabled:opacity-45 disabled:hover:bg-primary"
+                >
+                    {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+                    {paid > 0 ? `Save booking · ${paid.toLocaleString("en-US")} RWF` : "Save booking"}
+                </button>
+            </div>
+        </div>
+    )
+}
+
+// A small field with − and + buttons, for counts
+function Stepper({
+    label,
+    value,
+    onLess,
+    onMore,
+    lessDisabled,
+    moreDisabled,
+    lessLabel,
+    moreLabel,
+}: {
+    label: string
+    value: string
+    onLess: () => void
+    onMore: () => void
+    lessDisabled: boolean
+    moreDisabled: boolean
+    lessLabel: string
+    moreLabel: string
+}) {
+    return (
+        <div className={`${BOX} flex items-center justify-between gap-1.5`}>
+            <div className="min-w-0 flex flex-col">
+                <span className={`${LABEL} truncate`}>{label}</span>
+                <span className={VALUE} aria-live="polite">
+                    {value}
+                </span>
+            </div>
+            <div className="shrink-0 flex items-center gap-1">
+                <button type="button" aria-label={lessLabel} onClick={onLess} disabled={lessDisabled} className={ROUND}>
+                    <Minus className="h-3.5 w-3.5" />
+                </button>
+                <button type="button" aria-label={moreLabel} onClick={onMore} disabled={moreDisabled} className={ROUND}>
+                    <Plus className="h-3.5 w-3.5" />
+                </button>
+            </div>
         </div>
     )
 }
