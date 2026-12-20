@@ -4,9 +4,10 @@ import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { format, parseISO, startOfDay } from "date-fns"
-import { ChevronLeft, ChevronRight } from "lucide-react"
+import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react"
 import { houses } from "@/lib/houses"
 import { SegmentedControl } from "@/components/segmented-control"
+import { PillMenu } from "@/components/pill-menu"
 import { AnimatePresence, MotionConfig, motion } from "motion/react"
 import { useCountUp, useGrown, useTween } from "@/components/admin-motion"
 import { DateRangePicker } from "@/components/date-range-picker"
@@ -95,10 +96,12 @@ function AfterPersonalTag({ onDark = false }: { onDark?: boolean }) {
     )
 }
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-const PERIOD_KINDS: { id: Exclude<PeriodKind, "custom">; label: string }[] = [
+// The period menu behind the calendar icon beside the house switch
+export const PERIOD_KINDS: { id: PeriodKind; label: string }[] = [
     { id: "week", label: "Week" },
     { id: "month", label: "Month" },
     { id: "year", label: "Year" },
+    { id: "custom", label: "Custom dates" },
 ]
 const CHART_HEIGHT = 170
 const DAY_CHART_HEIGHT = 140
@@ -258,8 +261,9 @@ export function EarningsInsights({
         setHoveredBar(null)
     }
 
+    // Above the sections after it: its period menu opens over them
     const header = (
-        <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
             <h1 className="text-[28px] sm:text-[34px] leading-tight font-bold tracking-[-0.02em] text-foreground">Earnings</h1>
             <div className="flex flex-wrap items-center gap-3">
                 {houses.length > 1 && (
@@ -272,19 +276,14 @@ export function EarningsInsights({
                         }}
                     />
                 )}
-                <SegmentedControl
+                <PillMenu
                     options={PERIOD_KINDS}
-                    value={kind === "custom" ? null : kind}
+                    value={kind}
                     onChange={pickKind}
+                    label="Period"
+                    icon={<CalendarDays className="h-[18px] w-[18px]" />}
+                    alignEnd
                 />
-                <button
-                    type="button"
-                    onClick={() => pickKind("custom")}
-                    aria-pressed={kind === "custom"}
-                    className={`min-h-11 px-4 rounded-full border bg-card text-sm font-semibold text-foreground ${kind === "custom" ? "border-foreground ring-1 ring-foreground" : "border-[#B0B0B0]"}`}
-                >
-                    Custom dates
-                </button>
             </div>
         </div>
     )
