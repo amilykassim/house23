@@ -20,7 +20,20 @@ const CATEGORIES = [
     "Exterior",
 ]
 
+/** Photos shown before "Show all": two rows of the grid on a computer */
+export const PREVIEW_COUNT = 10
+
+/** The photos the grid draws: the first few, or every one once the admin asks */
+export function previewPhotos<T>(list: T[], showAll: boolean, limit = PREVIEW_COUNT): T[] {
+    return showAll ? list : list.slice(0, limit)
+}
+
 export function PhotoOrderManager() {
+    // Closed until opened: nothing is fetched and no photo is downloaded before then
+    const [open, setOpen] = useState(false)
+    const [showAll, setShowAll] = useState(false)
+    // The house whose order and categories are in state, so reopening keeps unsaved changes
+    const loadedFor = useRef<string | null>(null)
     const [selectedHouse, setSelectedHouse] = useState(houses[0]?.slug ?? "")
     const [photos, setPhotos] = useState<HousePhoto[]>([])
     const [originalPhotos, setOriginalPhotos] = useState<HousePhoto[]>([])
@@ -103,8 +116,10 @@ export function PhotoOrderManager() {
     }, [selectedHouse])
 
     useEffect(() => {
+        if (!open || loadedFor.current === selectedHouse) return
+        loadedFor.current = selectedHouse
         loadOrder()
-    }, [loadOrder])
+    }, [open, selectedHouse, loadOrder])
 
     useEffect(() => {
         const orderChanged = photos.some((p, i) => p.src !== originalPhotos[i]?.src)
@@ -266,20 +281,34 @@ export function PhotoOrderManager() {
     // Get the actual index of a photo in the full photos array (for position badge)
     const getPhotoIndex = (photo: HousePhoto) => photos.findIndex((p) => p.src === photo.src)
 
+    const shownPhotos = previewPhotos(displayPhotos, showAll)
+    const hiddenCount = displayPhotos.length - shownPhotos.length
+
     return (
         <div className="bg-card rounded-2xl border border-border p-5 sm:p-6">
-            <div className="flex items-center justify-between mb-5">
-                <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-purple-500/10 flex items-center justify-center">
+            <div className="flex items-center justify-between gap-3">
+                <button
+                    type="button"
+                    onClick={() => setOpen((o) => !o)}
+                    aria-expanded={open}
+                    aria-controls="photo-order-body"
+                    className="flex-1 min-w-0 flex items-center gap-3 text-left"
+                >
+                    <div className="w-10 h-10 rounded-xl bg-purple-500/10 flex items-center justify-center shrink-0">
                         <Images className="h-5 w-5 text-purple-600 dark:text-purple-400" />
                     </div>
-                    <div>
+                    <div className="min-w-0">
                         <h2 className="text-base font-semibold text-foreground">Photo Order & Categories</h2>
                         <p className="text-xs text-muted-foreground">
                             Drag to reorder, click category badges to reassign
                         </p>
                     </div>
-                </div>
+                    <ChevronDown
+                        aria-hidden="true"
+                        className={`m-chevron ml-auto h-4 w-4 shrink-0 text-muted-foreground ${open ? "rotate-180" : ""}`}
+                    />
+                </button>
+                {(open || hasChanges) && (
                 <div className="flex items-center gap-2">
                     {hasChanges && (
                         <button
@@ -303,8 +332,11 @@ export function PhotoOrderManager() {
                         Save
                     </button>
                 </div>
+                )}
             </div>
 
+            {open && (
+            <div id="photo-order-body" className="m-rise mt-5">
             {/* House Selector */}
             <div className="flex gap-2 mb-5">
                 {houses.map((h) => (
@@ -313,6 +345,7 @@ export function PhotoOrderManager() {
                         onClick={() => {
                             setSelectedHouse(h.slug)
                             setCategoryFilter(null)
+                            setShowAll(false)
                         }}
                         className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-medium transition-colors ${
                             selectedHouse === h.slug
@@ -342,7 +375,10 @@ export function PhotoOrderManager() {
                         </div>
                         <div className="flex flex-wrap gap-1.5">
                             <button
-                                onClick={() => setCategoryFilter(null)}
+                                onClick={() => {
+                                    setCategoryFilter(null)
+                                    setShowAll(false)
+                                }}
                                 className={`px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
                                     categoryFilter === null
                                         ? "bg-foreground text-background"
@@ -354,7 +390,10 @@ export function PhotoOrderManager() {
                             {CATEGORIES.filter((cat) => categoryCounts[cat]).map((cat) => (
                                 <button
                                     key={cat}
-                                    onClick={() => setCategoryFilter(categoryFilter === cat ? null : cat)}
+                                    onClick={() => {
+                                        setCategoryFilter(categoryFilter === cat ? null : cat)
+                                        setShowAll(false)
+                                    }}
                                     className={`px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
                                         categoryFilter === cat
                                             ? "bg-foreground text-background"
@@ -366,7 +405,10 @@ export function PhotoOrderManager() {
                             ))}
                             {categoryCounts["Uncategorized"] && (
                                 <button
-                                    onClick={() => setCategoryFilter(categoryFilter === "Uncategorized" ? null : "Uncategorized")}
+                                    onClick={() => {
+                                        setCategoryFilter(categoryFilter === "Uncategorized" ? null : "Uncategorized")
+                                        setShowAll(false)
+                                    }}
                                     className={`px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
                                         categoryFilter === "Uncategorized"
                                             ? "bg-foreground text-background"
@@ -386,7 +428,7 @@ export function PhotoOrderManager() {
                         }
                     </p>
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-                        {displayPhotos.map((photo, filteredIdx) => {
+                        {shownPhotos.map((photo, filteredIdx) => {
                             const index = getPhotoIndex(photo)
                             return (
                                 <div
@@ -394,12 +436,12 @@ export function PhotoOrderManager() {
                                     draggable
                                     onDragStart={() =>
                                         categoryFilter
-                                            ? handleFilteredDragStart(filteredIdx, displayPhotos)
+                                            ? handleFilteredDragStart(filteredIdx, shownPhotos)
                                             : handleDragStart(index)
                                     }
                                     onDragEnter={() =>
                                         categoryFilter
-                                            ? handleFilteredDragEnter(filteredIdx, displayPhotos)
+                                            ? handleFilteredDragEnter(filteredIdx, shownPhotos)
                                             : handleDragEnter(index)
                                     }
                                     onDragEnd={handleDragEnd}
@@ -418,6 +460,8 @@ export function PhotoOrderManager() {
                                         <img
                                             src={photo.src}
                                             alt={photo.alt}
+                                            loading="lazy"
+                                            decoding="async"
                                             className="w-full h-full object-cover"
                                             draggable={false}
                                         />
@@ -482,6 +526,17 @@ export function PhotoOrderManager() {
                             )
                         })}
                     </div>
+                    {(hiddenCount > 0 || (showAll && displayPhotos.length > PREVIEW_COUNT)) && (
+                        <div className="mt-4 flex justify-center">
+                            <button
+                                type="button"
+                                onClick={() => setShowAll((v) => !v)}
+                                className="px-4 py-2 rounded-full border border-border text-xs font-semibold text-foreground hover:bg-muted/60"
+                            >
+                                {showAll ? "Show fewer" : `Show all ${displayPhotos.length} photos`}
+                            </button>
+                        </div>
+                    )}
                     <div className="mt-3 flex items-center gap-4 text-[10px] text-muted-foreground">
                         <div className="flex items-center gap-1.5">
                             <div className="w-3 h-3 rounded-full bg-purple-600" />
@@ -493,6 +548,8 @@ export function PhotoOrderManager() {
                         </div>
                     </div>
                 </>
+            )}
+            </div>
             )}
         </div>
     )
