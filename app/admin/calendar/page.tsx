@@ -982,11 +982,11 @@ function StayPanel({
 
     return (
         <section aria-label="Selected stay" className={bare ? "pt-1 flex flex-col gap-3" : `${CARD} p-4 flex flex-col gap-3`}>
-            <div className="text-[11px] font-bold uppercase tracking-[0.08em] text-muted-foreground">{houseName(stay.house)}</div>
+            <div className={`${bare ? "text-[13px]" : "text-[11px]"} font-bold uppercase tracking-[0.08em] text-muted-foreground`}>{houseName(stay.house)}</div>
             {(() => {
                 const who = (
                     <>
-                        <span className="shrink-0 w-12 h-12 rounded-full text-white text-lg font-bold flex items-center justify-center" style={{ background: color }}>
+                        <span className={`shrink-0 ${bare ? "w-14 h-14 text-xl" : "w-12 h-12 text-lg"} rounded-full text-white font-bold flex items-center justify-center`} style={{ background: color }}>
                             {editing ? (
                                 typedLetter ? (
                                     <span key={typedLetter} className="m-pop">
@@ -1002,17 +1002,17 @@ function StayPanel({
                             )}
                         </span>
                         <div className="min-w-0 flex flex-col">
-                            <div className="text-[20px] font-bold tracking-[-0.01em] leading-tight text-foreground [overflow-wrap:anywhere]">
+                            <div className={`${bare ? "text-[24px]" : "text-[20px]"} font-bold tracking-[-0.01em] leading-tight text-foreground [overflow-wrap:anywhere]`}>
                                 {group}
                                 {openable && <ChevronRight aria-hidden="true" className="inline-block ml-1 -mt-0.5 h-4 w-4 align-middle text-[#8A8A8A]" strokeWidth={2.4} />}
                             </div>
                             {/* The dates card makes way for the form while editing, so the dates come up here */}
                             {editing ? (
-                                <div className="text-[13px] leading-snug text-muted-foreground">
+                                <div className={`${bare ? "text-[15px]" : "text-[13px]"} leading-snug text-muted-foreground`}>
                                     {dayLabel(stay.checkIn)} – {dayLabel(stay.checkOut)} · {plural(nights, "night")}
                                 </div>
                             ) : (
-                                <StayBadges headline={headline} now={now} status={status} />
+                                <StayBadges headline={headline} now={now} status={status} large={bare} />
                             )}
                         </div>
                     </>
@@ -1086,20 +1086,21 @@ function StayPanel({
                     checkInTime={stay.kind !== "closed" ? CHECK_IN_TIME : undefined}
                     checkOutTime={stay.kind !== "closed" ? CHECKOUT_TIME : undefined}
                     nights={plural(nights, "night")}
+                    large={bare}
                     total={
                         stay.kind === "closed" ? undefined : booking ? (
                             <span className="text-right">
-                                <span className="text-[17px] font-bold tracking-[-0.01em] text-foreground">{formatRwf(booking.totalRwf)}</span>
-                                <span className="ml-1.5 text-xs text-muted-foreground">≈ {formatUsd(booking.total)}</span>
+                                <span className={`${bare ? "text-[21px]" : "text-[17px]"} font-bold tracking-[-0.01em] text-foreground`}>{formatRwf(booking.totalRwf)}</span>
+                                <span className={`ml-1.5 ${bare ? "text-[14px]" : "text-xs"} text-muted-foreground`}>≈ {formatUsd(booking.total)}</span>
                             </span>
                         ) : stay.kind === "reserved" ? (
-                            <span className="text-[13px] font-semibold text-foreground">Paid through Airbnb</span>
+                            <span className={`${bare ? "text-[15px]" : "text-[13px]"} font-semibold text-foreground`}>Paid through Airbnb</span>
                         ) : (
-                            <span className="text-[13px] text-muted-foreground">Loading…</span>
+                            <span className={`${bare ? "text-[15px]" : "text-[13px]"} text-muted-foreground`}>Loading…</span>
                         )
                     }
                 />
-                {stay.linkedEvent && <AirbnbLinkedRow onUnlink={() => setAskUnlink(true)} />}
+                {stay.linkedEvent && <AirbnbLinkedRow onUnlink={() => setAskUnlink(true)} large={bare} />}
                 {booking?.note && (
                     <div className="rounded-xl bg-[#F7F7F7] px-3 py-2 flex flex-col">
                         <span className="text-xs font-semibold text-muted-foreground">Note</span>
@@ -1124,7 +1125,7 @@ function StayPanel({
                                 booking={booking}
                                 actions={actions}
                                 onEdit={() => onOpen(true)}
-                                primary="w-full min-h-11 rounded-full bg-foreground text-background text-sm font-bold hover:bg-foreground/85 transition-[background-color,opacity,transform] duration-200 active:scale-[0.98] disabled:opacity-45"
+                                primary={`w-full min-h-11 ${bare ? "text-base" : "text-sm"} rounded-full bg-foreground text-background font-bold hover:bg-foreground/85 transition-[background-color,opacity,transform] duration-200 active:scale-[0.98] disabled:opacity-45`}
                             />
                         </div>
                     ) : (

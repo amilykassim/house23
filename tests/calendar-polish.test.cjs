@@ -206,16 +206,17 @@ test("side panel: compact layout; every label and action is still there", () => 
     const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
     const panel = page.slice(page.indexOf("function StayPanel("))
     // Option B: 48px avatar beside a 20px name, badges under it, one dates card (components/stay-summary.tsx)
-    assert.ok(panel.includes("w-12 h-12 rounded-full text-white text-lg"))
-    assert.ok(panel.includes("text-[20px] font-bold"))
+    // A size up in the phone sheet (bare), where the page's zoom makes it small
+    assert.ok(panel.includes('${bare ? "w-14 h-14 text-xl" : "w-12 h-12 text-lg"} rounded-full text-white'))
+    assert.ok(panel.includes('${bare ? "text-[24px]" : "text-[20px]"} font-bold'))
     assert.ok(panel.includes("<StayDatesCard"))
     for (const gone of ["w-[76px]", "text-2xl", "shadow-[0_4px_18px", "min-h-12", "p-[22px]"]) assert.ok(!panel.includes(gone), gone)
     // Same content
     for (const text of [
-        "{houseName(stay.house)}</div>",
+        "text-muted-foreground`}>{houseName(stay.house)}</div>",
         '{dayLabel(stay.checkIn)} – {dayLabel(stay.checkOut)} · {plural(nights, "night")}',
-        "<StayBadges headline={headline} now={now} status={status} />",
-        "<AirbnbLinkedRow onUnlink={() => setAskUnlink(true)} />",
+        "<StayBadges headline={headline} now={now} status={status} large={bare} />",
+        "<AirbnbLinkedRow onUnlink={() => setAskUnlink(true)} large={bare} />",
         "Double-booked: {plural(clash.nights, \"night\")}",
         "Resolve",
         'checkIn={fullDay(stay.checkIn)}',
@@ -271,7 +272,7 @@ test("Unlink opens a pop-up first; only its Unlink button takes the link away", 
     const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
     const panel = page.slice(page.indexOf("function StayPanel("))
     // Unlink under the dates card only opens the pop-up (its button: tests/stay-summary.test.cjs)
-    assert.ok(panel.includes("{stay.linkedEvent && <AirbnbLinkedRow onUnlink={() => setAskUnlink(true)} />}"))
+    assert.ok(panel.includes("{stay.linkedEvent && <AirbnbLinkedRow onUnlink={() => setAskUnlink(true)} large={bare} />}"))
     assert.ok(!panel.includes("onClick={() => onUnlink("), "nothing unlinks on the first tap")
     // onUnlink is called once, from the pop-up's confirm, and the pop-up closes after the server answers, even if it failed
     assert.equal(panel.split("onUnlink(stay.house, stay.id)").length - 1, 1)
