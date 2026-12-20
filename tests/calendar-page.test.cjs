@@ -278,6 +278,10 @@ test("less noise: no page description, no Coming up description; month arrows he
     const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
     assert.ok(!page.includes("Website bookings, Airbnb reservations and blocked nights in one place"))
     assert.ok(!page.includes("From today on · stays, Airbnb reservations and nights you blocked"))
+    // Coming up: just its title, no "N stays · N blocked stretches" count
+    assert.ok(!page.includes("blocked stretch"))
+    assert.ok(!page.includes("stayCount") && !page.includes("blockedCount"))
+    assert.ok(page.includes('<div className="px-5 sm:px-6 pt-[18px] pb-3.5 border-b border-[#EBEBEB]">\n                <h3 id="coming-up"'))
     // The month name takes the free width, so Today and the arrows sit at the right end
     assert.ok(/<h2 className="flex-1 min-w-0 truncate[^"]*">\{format\(parseISO\(`\$\{month\}-01`\), "MMMM yyyy"\)\}<\/h2>\s*\{month !== todayKey\.slice\(0, 7\) && \([\s\S]{0,300}Today[\s\S]{0,200}aria-label="Previous month"[\s\S]{0,400}aria-label="Next month"/.test(page))
     // The nights-taken line stays, under the month

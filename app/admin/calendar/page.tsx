@@ -782,8 +782,6 @@ function ComingUp({
     onOpen: (id: string) => void
     onUnblock: (row: ComingUpRow) => void
 }) {
-    const stayCount = rows.filter((r) => r.kind === "stay").length
-    const blockedCount = rows.length - stayCount
     const title = both ? "Coming up" : `Coming up at ${houseName(view)}`
     // The first few rows show; the rest fold away behind "Show N more"
     const [showAll, setShowAll] = useState(false)
@@ -861,13 +859,10 @@ function ComingUp({
     }
     return (
         <section aria-labelledby="coming-up" className={`${CARD} overflow-hidden`}>
-            <div className="px-5 sm:px-6 pt-[18px] pb-3.5 flex flex-wrap items-end justify-between gap-2 border-b border-[#EBEBEB]">
+            <div className="px-5 sm:px-6 pt-[18px] pb-3.5 border-b border-[#EBEBEB]">
                 <h3 id="coming-up" className="text-lg font-bold text-foreground">
                     {title}
                 </h3>
-                <span className="text-[13px] font-semibold text-muted-foreground tabular-nums">
-                    {plural(stayCount, "stay")} · {blockedCount === 1 ? "1 blocked stretch" : `${blockedCount} blocked stretches`}
-                </span>
             </div>
             <ul className={rows.length > SHOWN ? "pt-1.5" : "py-1.5"}>{rows.slice(0, SHOWN).map(renderRow)}</ul>
             {rows.length > SHOWN && (
