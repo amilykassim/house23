@@ -451,7 +451,7 @@ export default function AdminExpensesPage() {
                     type="button"
                     onClick={() => setFormOpen(true)}
                     aria-haspopup="dialog"
-                    className="min-h-13 px-5 rounded-xl bg-primary text-primary-foreground text-[15px] font-bold flex items-center gap-2 hover:bg-primary/90 transition-colors"
+                    className="min-h-13 px-5 rounded-xl bg-foreground text-background text-[15px] font-bold flex items-center gap-2 hover:bg-foreground/85 transition-colors"
                 >
                     <Plus className="h-5 w-5" />
                     Add an expense
@@ -1060,7 +1060,7 @@ export default function AdminExpensesPage() {
                         type="button"
                         onClick={handleSave}
                         disabled={!canSave}
-                        className="min-h-13 rounded-xl bg-primary text-primary-foreground text-base font-bold flex items-center justify-center gap-2 hover:bg-primary/90 transition-colors disabled:opacity-45 disabled:hover:bg-primary"
+                        className="min-h-13 rounded-xl bg-foreground text-background text-base font-bold flex items-center justify-center gap-2 hover:bg-foreground/85 transition-colors disabled:opacity-45 disabled:hover:bg-foreground"
                     >
                         {saving && <Loader2 className="h-4 w-4 animate-spin" />}
                         {whose === "personal" ? "Save personal expense" : "Save expense"}
@@ -1173,7 +1173,7 @@ export default function AdminExpensesPage() {
                                     type="button"
                                     onClick={handleCopy}
                                     disabled={!canCopy}
-                                    className="min-h-12 rounded-xl bg-primary text-primary-foreground text-base font-bold flex items-center justify-center gap-2 hover:bg-primary/90 transition-colors disabled:opacity-45 disabled:hover:bg-primary"
+                                    className="min-h-12 rounded-xl bg-foreground text-background text-base font-bold flex items-center justify-center gap-2 hover:bg-foreground/85 transition-colors disabled:opacity-45 disabled:hover:bg-foreground"
                                 >
                                     {copying && <Loader2 className="h-4 w-4 animate-spin" />}
                                     {chosen.length > 0

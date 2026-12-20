@@ -83,7 +83,11 @@ for (const [bName, booking] of bookings) {
     for (const [sName, over] of states) {
         test(`same HTML as the old Bookings page: ${bName}, ${sName}`, () => {
             const s = state(over)
-            const before = renderToStaticMarkup(React.createElement(LegacyBookingDetails, { booking, s }))
+            // The third: "Yes, delete" is black like every main button in the back office, not the accent colour
+            const before = renderToStaticMarkup(React.createElement(LegacyBookingDetails, { booking, s })).replaceAll(
+                "bg-primary text-primary-foreground text-sm font-bold hover:bg-primary/90",
+                "bg-foreground text-background text-sm font-bold hover:bg-foreground/85"
+            )
             const after = renderToStaticMarkup(React.createElement(BookingDetails, { booking, actions: s }))
             assert.ok(before.length > 200)
             // The one addition since: the note panel ("Add a note" when there is none), placed

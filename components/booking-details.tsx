@@ -55,7 +55,7 @@ const PANEL_COMPACT = "min-w-0 rounded-xl bg-[#F7F7F7] p-3 flex flex-col gap-1 t
 const FIELD = "rounded-xl border border-[#B0B0B0] bg-card px-3.5 py-2.5 flex flex-col gap-0.5 focus-within:border-foreground focus-within:ring-1 focus-within:ring-foreground"
 const FIELD_INPUT = "w-full bg-transparent text-[16px] text-foreground outline-none"
 const DELETE_LINK = "min-h-11 px-2 text-sm font-semibold text-primary underline underline-offset-4"
-const DELETE_YES = "min-h-11 px-4 rounded-full bg-primary text-primary-foreground text-sm font-bold hover:bg-primary/90 disabled:opacity-45"
+const DELETE_YES = "min-h-11 px-4 rounded-full bg-foreground text-background text-sm font-bold hover:bg-foreground/85 disabled:opacity-45"
 const DELETE_NO = "min-h-11 px-4 rounded-full border border-[#B0B0B0] bg-card text-sm font-semibold text-foreground hover:bg-[#F7F7F7]"
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`

@@ -118,7 +118,7 @@ export default function AdminBookingsPage() {
                 <h1 className="text-[28px] sm:text-[34px] leading-tight font-bold tracking-[-0.02em] text-foreground">Bookings</h1>
                 <Link
                     href={NEW_BOOKING_HREF}
-                    className="min-h-13 px-5 rounded-xl bg-primary text-primary-foreground text-[15px] font-bold flex items-center gap-2 hover:bg-primary/90 transition-colors"
+                    className="min-h-13 px-5 rounded-xl bg-foreground text-background text-[15px] font-bold flex items-center gap-2 hover:bg-foreground/85 transition-colors"
                 >
                     <Plus className="h-5 w-5" />
                     Add a booking

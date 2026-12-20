@@ -1109,7 +1109,7 @@ function StayPanel({
                         </div>
                         {/* A guest recorded from an Airbnb stay: name, guests, payout, phone and note in one place */}
                         {airbnbGuest && (
-                            <button type="button" onClick={() => setEditing(true)} className="min-h-11 rounded-full border border-[#B0B0B0] bg-card text-sm font-semibold text-foreground hover:bg-[#F7F7F7]">
+                            <button type="button" onClick={() => setEditing(true)} className="min-h-11 rounded-full bg-foreground text-background text-sm font-bold hover:bg-foreground/85">
                                 Edit details
                             </button>
                         )}

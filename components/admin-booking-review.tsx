@@ -113,7 +113,7 @@ export function RejectPanel({
                     type="button"
                     onClick={onConfirm}
                     disabled={busy}
-                    className="min-h-11 px-6 rounded-xl bg-primary text-primary-foreground text-[15px] font-bold hover:bg-primary/90 transition-colors disabled:opacity-45"
+                    className="min-h-11 px-6 rounded-xl bg-foreground text-background text-[15px] font-bold hover:bg-foreground/85 transition-colors disabled:opacity-45"
                 >
                     Confirm Rejection
                 </button>

@@ -367,7 +367,7 @@ export default function SendEmailPage() {
                                     <button
                                         type="button"
                                         onClick={send}
-                                        className="min-h-11 px-5 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:opacity-90"
+                                        className="min-h-11 px-5 rounded-full bg-foreground text-background text-sm font-semibold hover:opacity-90"
                                     >
                                         Yes, send
                                     </button>
