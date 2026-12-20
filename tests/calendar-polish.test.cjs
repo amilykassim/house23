@@ -1,0 +1,200 @@
+// The Calendar's polish: the house switch's thumb (components/segmented-control.tsx),
+// the animated modal (components/admin-modal.tsx), the compact booking modal
+// (components/booking-details.tsx) and pull to refresh (components/pull-to-refresh.tsx).
+// Guest details are invented.
+require("./helpers/tsx-loader.cjs")
+const { test } = require("node:test")
+const assert = require("node:assert/strict")
+const React = require("react")
+const { renderToStaticMarkup } = require("react-dom/server")
+const { SegmentedControl } = require("../components/segmented-control.tsx")
+const { AdminModal, MODAL_BACKDROP_CLEAR, MODAL_BACKDROP_DIM, MODAL_ENTER_FROM, MODAL_EXIT_TO } = require("../components/admin-modal.tsx")
+const { BookingDetails, NotePanel } = require("../components/booking-details.tsx")
+const { pullDistance, releaseRefreshes, canStartPull, PullIndicator, PULL_TRIGGER, PULL_MAX, PULL_HOLD } = require("../components/pull-to-refresh.tsx")
+
+const h = React.createElement
+
+// --- House switch ---
+
+const OPTIONS = [
+    { id: "house-23", label: "House 23" },
+    { id: "house-22", label: "House 22" },
+]
+const switchHtml = (value) => renderToStaticMarkup(h(SegmentedControl, { options: OPTIONS, value, onChange: () => {} }))
+
+test("switch: before it measures (the server render) the thumb sits inside the chosen button", () => {
+    const html = switchHtml("house-22")
+    assert.ok(html.includes('aria-pressed="false"'))
+    assert.match(html, /aria-pressed="true"[^>]*><span class="absolute inset-0 rounded-full bg-card shadow-\[0_1px_3px_rgba\(0,0,0,0.18\)\]"><\/span><span class="relative">House 22<\/span>/)
+    assert.equal(html.split("bg-card").length - 1, 1, "one thumb")
+})
+
+test("switch: nothing chosen, no thumb", () => {
+    assert.ok(!switchHtml(null).includes("bg-card"))
+})
+
+test("switch: the slide no longer uses a screen-measured layout animation", () => {
+    const src = require("fs").readFileSync(require("path").join(__dirname, "../components/segmented-control.tsx"), "utf8")
+    assert.ok(!src.includes("layoutId="))
+    assert.ok(src.includes("offsetLeft"))
+})
+
+// --- Animated modal ---
+
+const modal = (props) => renderToStaticMarkup(h(AdminModal, { open: true, onClose: () => {}, labelledBy: "m", title: "New booking", ...props }, h("p", null, "inside")))
+
+test("animated modal: closed renders nothing, like the plain one", () => {
+    assert.equal(modal({ open: false, animated: true }), "")
+    assert.equal(modal({ open: false }), "")
+})
+
+test("animated modal: same dialog, title, close button and content as the plain one", () => {
+    const html = modal({ animated: true, footer: h("button", null, "Done") })
+    for (const part of ['role="dialog"', 'aria-modal="true"', 'aria-labelledby="m"', 'aria-label="Close"', '<h2 id="m"', "New booking", "<p>inside</p>", "Done"]) {
+        assert.ok(html.includes(part), part)
+    }
+})
+
+test("animated modal: fades the backdrop colour and rises in from a little below, smaller", () => {
+    assert.equal(MODAL_BACKDROP_CLEAR, "rgba(0, 0, 0, 0)")
+    assert.equal(MODAL_BACKDROP_DIM, "rgba(0, 0, 0, 0.5)")
+    assert.deepEqual(MODAL_ENTER_FROM, { opacity: 0, y: 18, scale: 0.97 })
+    assert.deepEqual(MODAL_EXIT_TO, { opacity: 0, y: 10, scale: 0.98 })
+    // The plain modal's static dim is not drawn under the animated one
+    assert.ok(!modal({ animated: true }).includes("bg-black/50"))
+    assert.ok(modal({}).includes("bg-black/50"))
+})
+
+// --- Compact booking modal ---
+
+const booking = {
+    id: "VS-TEST1",
+    house: "house-23",
+    houseName: "House 23",
+    guestName: "Test Guest",
+    guestEmail: "guest@example.com",
+    guestPhone: "+250 700 000 000",
+    guests: 2,
+    checkIn: "2099-03-10",
+    checkOut: "2099-03-14",
+    nights: 4,
+    pricePerNight: 50,
+    cleaningFee: 0,
+    total: 200,
+    totalRwf: 314000,
+    status: "confirmed",
+    source: "manual",
+    createdAt: "2099-01-01T10:00:00.000Z",
+    momoTransactionId: "",
+    specialRequests: "",
+    note: "",
+}
+const actions = (over = {}) => ({
+    updatingStatus: null,
+    deletingBooking: null,
+    confirmDelete: null,
+    setConfirmDelete: () => {},
+    rejectingBooking: null,
+    setRejectingBooking: () => {},
+    confirmingBooking: null,
+    setConfirmingBooking: () => {},
+    selectedReason: "dates_unavailable",
+    setSelectedReason: () => {},
+    editingDates: null,
+    setEditingDates: () => {},
+    datesDraft: { checkIn: null, checkOut: null, amount: "", guests: "" },
+    setDatesDraft: () => {},
+    takenForMove: null,
+    savingDates: false,
+    handleStatusChange: () => {},
+    openDatesForm: () => {},
+    handleDatesSave: () => {},
+    handleDelete: () => {},
+    saveNote: async () => true,
+    ...over,
+})
+const details = (compact, over, b = booking) => renderToStaticMarkup(h(BookingDetails, { booking: b, actions: actions(over), compact }))
+
+test("compact details: Guest and Stay side by side, Payment across, smaller panels", () => {
+    const html = details(true)
+    assert.ok(html.includes("grid grid-cols-2 gap-2"))
+    assert.equal(html.split("rounded-xl bg-[#F7F7F7] p-3 flex flex-col gap-1 text-[13px]").length - 1, 3)
+    assert.ok(html.includes("col-span-2"))
+    assert.ok(!html.includes("sm:grid-cols-3"))
+})
+
+test("compact details: same content and actions as the full size", () => {
+    const strip = (s) => s.replace(/ class="[^"]*"/g, "")
+    for (const over of [{}, { editingDates: booking.id, datesDraft: { checkIn: "2099-03-10", checkOut: "2099-03-14", amount: "314000", guests: "2" } }, { confirmDelete: booking.id }]) {
+        assert.equal(strip(details(true, over)), strip(details(false, over)))
+    }
+    for (const b of [{ ...booking, status: "pending" }, { ...booking, note: "Late arrival" }, { ...booking, checkIn: "2020-03-10", checkOut: "2020-03-14" }]) {
+        assert.equal(strip(details(true, {}, b)), strip(details(false, {}, b)))
+    }
+})
+
+test("compact details: the change-dates form uses the small date cards", () => {
+    const html = details(true, { editingDates: booking.id, datesDraft: { checkIn: "2099-03-10", checkOut: "2099-03-14", amount: "314000", guests: "2" } })
+    assert.ok(html.includes("py-2 rounded-xl border"))
+    assert.ok(!html.includes("border-2"))
+})
+
+test("full-size details (Bookings page) keep the three columns and big date cards", () => {
+    const html = details(false, { editingDates: booking.id, datesDraft: { checkIn: "2099-03-10", checkOut: "2099-03-14", amount: "314000", guests: "2" } })
+    assert.ok(html.includes("grid grid-cols-1 sm:grid-cols-3 gap-3"))
+    assert.ok(html.includes("border-2"))
+    assert.ok(!html.includes("PANEL_COMPACT") && !html.includes("col-span-2"))
+})
+
+test("note panel: compact only changes its size", () => {
+    const b = { ...booking, note: "Late arrival" }
+    const small = renderToStaticMarkup(h(NotePanel, { booking: b, onSave: async () => true, compact: true }))
+    const big = renderToStaticMarkup(h(NotePanel, { booking: b, onSave: async () => true }))
+    assert.ok(small.includes("p-3 flex flex-col gap-1 text-[13px]"))
+    assert.ok(big.includes("p-4 flex flex-col gap-1.5 text-sm"))
+    assert.equal(small.replace(/ class="[^"]*"/g, ""), big.replace(/ class="[^"]*"/g, ""))
+})
+
+// --- Pull to refresh ---
+
+test("pull: the badge moves half the finger's distance, then eases off, never past the max", () => {
+    assert.equal(pullDistance(-30), 0)
+    assert.equal(pullDistance(0), 0)
+    assert.equal(pullDistance(40), 20)
+    assert.equal(pullDistance(128), PULL_TRIGGER)
+    assert.ok(pullDistance(200) > PULL_TRIGGER && pullDistance(200) < 100)
+    assert.equal(pullDistance(5000), PULL_MAX)
+})
+
+test("pull: letting go refreshes only past the trigger", () => {
+    assert.equal(releaseRefreshes(PULL_TRIGGER - 1), false)
+    assert.equal(releaseRefreshes(PULL_TRIGGER), true)
+    // About 13 cm of finger travel on a phone is needed: a stray touch doesn't refresh
+    assert.equal(releaseRefreshes(pullDistance(100)), false)
+})
+
+test("pull: only from the very top, never under a modal or sheet, never twice at once", () => {
+    assert.equal(canStartPull(0, "", false), true)
+    assert.equal(canStartPull(1, "", false), false)
+    assert.equal(canStartPull(0, "hidden", false), false)
+    assert.equal(canStartPull(0, "", true), false)
+})
+
+test("pull badge: hidden at rest, a live 'Refreshing' status while it runs", () => {
+    const rest = renderToStaticMarkup(h(PullIndicator, { pull: 0, refreshing: false }))
+    assert.ok(rest.includes("opacity:0"))
+    assert.ok(rest.includes('aria-hidden="true"'))
+    const busy = renderToStaticMarkup(h(PullIndicator, { pull: PULL_HOLD, refreshing: true }))
+    assert.ok(busy.includes('role="status"'))
+    assert.ok(busy.includes("Refreshing"))
+    assert.ok(busy.includes("animate-spin"))
+})
+
+test("calendar page: pull to refresh reads bookings afresh and every calendar; both modals animate; the booking modal is compact", () => {
+    const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
+    assert.ok(/usePullToRefresh\(\(\) => \{\s*forgetBookings\(\)/.test(page))
+    for (const load of ["loadBookings<Booking>().then(setBookings", "loadBlocked(),", "loadAirbnb(),", "loadReads(),", "loadLinks(),"]) assert.ok(page.includes(load), load)
+    assert.ok(page.includes("<PullIndicator pull={pull} refreshing={refreshing} />"))
+    assert.ok(page.includes('width="max-w-[480px]"\n                animated'))
+    assert.ok(page.includes("<BookingDetails booking={modal} actions={actions} compact />"))
+})

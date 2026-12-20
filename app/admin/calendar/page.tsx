@@ -7,7 +7,7 @@ import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Home, Lock, Refres
 import { toast } from "sonner"
 import { houses } from "@/lib/houses"
 import { nightsOf } from "@/lib/date-ranges"
-import { loadBookings } from "@/lib/admin-data"
+import { forgetBookings, loadBookings } from "@/lib/admin-data"
 import { formatRwf, formatUsd } from "@/lib/currency"
 import { CHECK_IN_TIME, CHECKOUT_TIME } from "@/lib/stay-times"
 import {
@@ -42,6 +42,7 @@ import { ClosedCard, MergeCard } from "@/components/airbnb-clash-card"
 import { readBookingPrefill } from "@/lib/booking-prefill"
 import { nextDay, takenForNewBooking } from "@/lib/new-booking"
 import { AddBookingForm } from "@/components/add-booking-form"
+import { PullIndicator, usePullToRefresh } from "@/components/pull-to-refresh"
 import { cancelBookingSilently, postDismiss, postMerge, postUnlink, readAirbnbLinks, type HouseLinks, type MergeRequest } from "@/lib/airbnb-merge"
 
 const BOTH = "both"
@@ -184,6 +185,18 @@ export default function AdminCalendarPage() {
             setSyncing(false)
         }
     }
+
+    // Pulled down on a phone: read the bookings and every calendar afresh, quietly
+    const { pull, refreshing } = usePullToRefresh(() => {
+        forgetBookings()
+        return Promise.all([
+            loadBookings<Booking>().then(setBookings, () => setMessage({ type: "error", text: "Failed to load bookings" })),
+            loadBlocked(),
+            loadAirbnb(),
+            loadReads(),
+            loadLinks(),
+        ])
+    })
 
     // The booking modal's actions; a change to a booking moves blocked nights, so re-read them
     const actions = useBookingActions(bookings, setBookings, {
@@ -423,7 +436,10 @@ export default function AdminCalendarPage() {
     )
 
     return (
-        // zoom scales the whole page down a notch on every screen size
+        <>
+        {/* Outside the zoomed page, so it sits right under the top bar */}
+        <PullIndicator pull={pull} refreshing={refreshing} />
+        {/* zoom scales the whole page down a notch on every screen size */}
         <div className="[zoom:0.88] px-4 pt-7 sm:pt-12 pb-14 max-w-[1360px] mx-auto flex flex-col gap-6">
             <div {...rise(0)} className="m-rise flex flex-wrap items-end justify-between gap-4">
                 <div className="flex flex-col gap-1">
@@ -690,7 +706,7 @@ export default function AdminCalendarPage() {
                 )}
             </AdminModal>
 
-            <AdminModal open={!!adding} onClose={() => setAdding(null)} labelledBy="new-booking" title="New booking" width="max-w-[440px]">
+            <AdminModal open={!!adding} onClose={() => setAdding(null)} labelledBy="new-booking" title="New booking" width="max-w-[440px]" animated>
                 {adding && (
                     <AddBookingForm
                         key={`${adding.house}|${adding.checkIn}|${adding.checkOut}`}
@@ -708,7 +724,8 @@ export default function AdminCalendarPage() {
                 open={!!modal}
                 onClose={closeBooking}
                 labelledBy="booking-modal"
-                width="max-w-[820px]"
+                width="max-w-[480px]"
+                animated
                 title={modal ? `${modal.guestName} · ${dayLabel(modal.checkIn)} → ${dayLabel(modal.checkOut)}` : ""}
                 footer={
                     <button type="button" onClick={closeBooking} className="min-h-12 px-7 rounded-xl bg-foreground text-background text-[15px] font-bold hover:bg-foreground/85">
@@ -717,15 +734,16 @@ export default function AdminCalendarPage() {
                 }
             >
                 {modal && (
-                    <div className="pt-4">
-                        <p className="px-4 sm:px-5 pb-3 text-sm text-muted-foreground">
+                    <div className="pt-3">
+                        <p className="px-4 sm:px-5 pb-2.5 text-[13px] text-muted-foreground">
                             {modal.houseName} · {plural(modal.nights, "night")}
                         </p>
-                        <BookingDetails booking={modal} actions={actions} />
+                        <BookingDetails booking={modal} actions={actions} compact />
                     </div>
                 )}
             </AdminModal>
         </div>
+        </>
     )
 }
 

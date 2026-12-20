@@ -50,6 +50,8 @@ export const STATUS_LABEL: Record<Booking["status"], string> = {
 
 const PANEL = "min-w-0 rounded-xl bg-[#F7F7F7] p-4 flex flex-col gap-1.5 text-sm"
 const PANEL_TITLE = "text-[13px] font-semibold text-muted-foreground"
+// The Calendar's booking modal: smaller panels side by side, tighter spacing
+const PANEL_COMPACT = "min-w-0 rounded-xl bg-[#F7F7F7] p-3 flex flex-col gap-1 text-[13px]"
 const FIELD = "rounded-xl border border-[#B0B0B0] bg-card px-3.5 py-2.5 flex flex-col gap-0.5 focus-within:border-foreground focus-within:ring-1 focus-within:ring-foreground"
 const FIELD_INPUT = "w-full bg-transparent text-[16px] text-foreground outline-none"
 const DELETE_LINK = "min-h-11 px-2 text-sm font-semibold text-primary underline underline-offset-4"
@@ -320,7 +322,7 @@ export function useBookingActions(
 export type BookingActions = ReturnType<typeof useBookingActions>
 
 /** A booking's details and actions: the inside of its row on the Bookings page. */
-export function BookingDetails({ booking, actions }: { booking: Booking; actions: BookingActions }) {
+export function BookingDetails({ booking, actions, compact = false }: { booking: Booking; actions: BookingActions; compact?: boolean }) {
     const {
         updatingStatus,
         deletingBooking,
@@ -345,12 +347,15 @@ export function BookingDetails({ booking, actions }: { booking: Booking; actions
     } = actions
     const checkOutPassed = isAfter(new Date(), parseISO(booking.checkOut))
     const busy = updatingStatus === booking.id
+    const panel = compact ? PANEL_COMPACT : PANEL
+    // Above the actions: a rule and some room
+    const divider = compact ? "pt-3 border-t border-[#EBEBEB]" : "pt-4 border-t border-[#EBEBEB]"
 
     return (
-        <div className="px-4 sm:px-5 pb-5 flex flex-col gap-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className={compact ? "px-4 sm:px-5 pb-4 flex flex-col gap-3" : "px-4 sm:px-5 pb-5 flex flex-col gap-4"}>
+            <div className={compact ? "grid grid-cols-2 gap-2" : "grid grid-cols-1 sm:grid-cols-3 gap-3"}>
                 {/* Guest details */}
-                <div className={PANEL}>
+                <div className={panel}>
                     <h4 className={PANEL_TITLE}>Guest</h4>
                     <p className="text-foreground [overflow-wrap:anywhere]">{booking.guestName}</p>
                     {booking.guestEmail && (
@@ -367,7 +372,7 @@ export function BookingDetails({ booking, actions }: { booking: Booking; actions
                 </div>
 
                 {/* Stay details */}
-                <div className={PANEL}>
+                <div className={panel}>
                     <h4 className={PANEL_TITLE}>Stay</h4>
                     <p className="text-foreground">{format(parseISO(booking.checkIn), "EEE, MMM d, yyyy")}</p>
                     <p className="text-muted-foreground">to</p>
@@ -388,7 +393,7 @@ export function BookingDetails({ booking, actions }: { booking: Booking; actions
                 </div>
 
                 {/* Payment details */}
-                <div className={PANEL}>
+                <div className={compact ? `${panel} col-span-2` : panel}>
                     <h4 className={PANEL_TITLE}>Payment</h4>
                     <div className="flex justify-between gap-2">
                         <span className="text-muted-foreground">
@@ -422,9 +427,10 @@ export function BookingDetails({ booking, actions }: { booking: Booking; actions
                         e.preventDefault()
                         handleDatesSave(booking)
                     }}
-                    className="rounded-xl border border-[#DDDDDD] p-4 flex flex-col gap-3"
+                    className={compact ? "rounded-xl border border-[#DDDDDD] p-3 flex flex-col gap-2.5" : "rounded-xl border border-[#DDDDDD] p-4 flex flex-col gap-3"}
                 >
                     <DateRangePicker
+                        compact={compact}
                         startLabel="Check-in"
                         endLabel="Check-out"
                         start={datesDraft.checkIn}
@@ -489,11 +495,11 @@ export function BookingDetails({ booking, actions }: { booking: Booking; actions
                 </p>
             )}
 
-            <NotePanel key={booking.id} booking={booking} onSave={(note) => actions.saveNote(booking, note)} />
+            <NotePanel key={booking.id} booking={booking} onSave={(note) => actions.saveNote(booking, note)} compact={compact} />
 
             {/* Review Actions for Pending */}
             {booking.status === "pending" && (
-                <div className="pt-4 border-t border-[#EBEBEB]">
+                <div className={divider}>
                     {checkOutPassed ? (
                         <p className="text-sm text-muted-foreground flex items-center gap-1.5">
                             <AlertCircle className="h-4 w-4" />
@@ -564,7 +570,7 @@ export function BookingDetails({ booking, actions }: { booking: Booking; actions
 
             {/* Status Actions for non-pending */}
             {booking.status !== "pending" && !checkOutPassed && (
-                <div className="pt-4 border-t border-[#EBEBEB]">
+                <div className={divider}>
                     <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-semibold text-muted-foreground mr-1">Change status:</span>
                         {(["confirmed", "cancelled"] as const).map((s) => {
@@ -623,7 +629,7 @@ export function BookingDetails({ booking, actions }: { booking: Booking; actions
 
             {/* Past checkout notice for non-pending */}
             {booking.status !== "pending" && checkOutPassed && (
-                <p className="pt-4 border-t border-[#EBEBEB] text-sm text-muted-foreground flex items-center gap-1.5">
+                <p className={`${divider} text-sm text-muted-foreground flex items-center gap-1.5`}>
                     <AlertCircle className="h-4 w-4" />
                     Check-out date has passed — no actions available
                 </p>
@@ -670,7 +676,7 @@ export function BookingDetails({ booking, actions }: { booking: Booking; actions
 }
 
 /** The host's note on a booking: shown, added, changed or cleared here. */
-export function NotePanel({ booking, onSave }: { booking: Booking; onSave: (note: string) => Promise<boolean> }) {
+export function NotePanel({ booking, onSave, compact = false }: { booking: Booking; onSave: (note: string) => Promise<boolean>; compact?: boolean }) {
     const note = booking.note ?? ""
     const [editing, setEditing] = useState(false)
     const [draft, setDraft] = useState(note)
@@ -693,7 +699,7 @@ export function NotePanel({ booking, onSave }: { booking: Booking; onSave: (note
                     e.preventDefault()
                     save()
                 }}
-                className="rounded-xl border border-[#DDDDDD] p-4 flex flex-col gap-3"
+                className={compact ? "rounded-xl border border-[#DDDDDD] p-3 flex flex-col gap-2.5" : "rounded-xl border border-[#DDDDDD] p-4 flex flex-col gap-3"}
             >
                 <label className={FIELD}>
                     <span className={PANEL_TITLE}>Note · only you see it</span>
@@ -726,7 +732,7 @@ export function NotePanel({ booking, onSave }: { booking: Booking; onSave: (note
         )
     }
     return (
-        <div className={PANEL}>
+        <div className={compact ? PANEL_COMPACT : PANEL}>
             <h4 className={PANEL_TITLE}>Note</h4>
             <p className="text-foreground whitespace-pre-line [overflow-wrap:anywhere]">{note}</p>
             <button type="button" onClick={open} className="self-start min-h-11 -mb-2 text-sm font-semibold text-foreground underline underline-offset-4">

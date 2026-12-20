@@ -166,7 +166,7 @@ test("clicking an open night opens the New booking form in a modal, that night t
     const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
     assert.ok(page.includes("onAddBooking={(day) => openNewBooking(view, day)}"))
     assert.ok(page.includes("checkOut: string | null = checkIn ? nextDay(checkIn) : null"))
-    assert.ok(page.includes('<AdminModal open={!!adding} onClose={() => setAdding(null)} labelledBy="new-booking" title="New booking" width="max-w-[440px]">'))
+    assert.ok(page.includes('<AdminModal open={!!adding} onClose={() => setAdding(null)} labelledBy="new-booking" title="New booking" width="max-w-[440px]" animated>'))
     assert.ok(page.includes("takenOf={(h) => takenForNew[h] ?? new Set()}"))
     // A night can start a booking unless the server would refuse it
     assert.ok(page.includes("const bookable = !both && !takenForNew[view].has(day)"))
