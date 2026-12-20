@@ -117,7 +117,7 @@ test("side panel (default): sizes exactly as before the phone change", () => {
     assert.ok(html(h(AirbnbLinkedRow, { onUnlink: () => {} })).includes('class="min-h-11 shrink-0 text-[13px] font-semibold text-foreground underline underline-offset-4"'))
 })
 
-test("page: the sheet passes large, the side panel doesn't; main button text and total a size up only in the sheet", () => {
+test("page: the sheet passes large, the side panel doesn't; total a size up only in the sheet", () => {
     const page = fs.readFileSync(path.join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
     // bare is true only in the phone sheet
     assert.ok(page.includes('<AdminSheet open={narrow && sheetOpen && !!selected && !resolving} onClose={() => setSheetOpen(false)} label="Selected stay">\n                {stayPanel(true)}'))
@@ -126,6 +126,21 @@ test("page: the sheet passes large, the side panel doesn't; main button text and
     assert.ok(panel.includes("bare = false,"))
     assert.ok(panel.includes('${bare ? "text-[21px]" : "text-[17px]"} font-bold tracking-[-0.01em] text-foreground`}>{formatRwf(booking.totalRwf)}'))
     assert.ok(panel.includes('ml-1.5 ${bare ? "text-[14px]" : "text-xs"} text-muted-foreground`}>≈ {formatUsd(booking.total)}'))
-    assert.ok(panel.includes('primary={`w-full min-h-11 ${bare ? "text-base" : "text-sm"} rounded-full bg-foreground text-background font-bold'))
+    assert.ok(panel.includes('primary="w-full min-h-12 rounded-xl bg-foreground text-background text-[15px] font-bold'))
     assert.ok(panel.includes("large={bare}\n"))
+})
+
+test("stay card's main button: the same shape as New booking's Save booking and the receipt's (48px, 12px corners, 15px)", () => {
+    const page = fs.readFileSync(path.join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
+    const form = fs.readFileSync(path.join(__dirname, "../components/add-booking-form.tsx"), "utf8")
+    const sheet = fs.readFileSync(path.join(__dirname, "../components/booking-sheet.tsx"), "utf8")
+    const shape = "w-full min-h-12 rounded-xl bg-foreground text-background text-[15px] font-bold"
+    assert.ok(form.includes(`className="${shape} `), "Save booking")
+    const panel = page.slice(page.indexOf("function StayPanel("))
+    assert.ok(panel.includes(`primary="${shape} `), "Accept / Edit booking")
+    // The placeholder shown while the booking loads has the same shape, so nothing jumps
+    assert.ok(panel.includes(`<button type="button" disabled className="${shape} disabled:opacity-45">`))
+    assert.ok(!panel.includes("rounded-full bg-foreground text-background text-sm font-bold disabled:opacity-45"))
+    // The receipt's own main button already had it
+    assert.ok(sheet.includes("w-full min-h-12 rounded-xl bg-foreground text-background"))
 })

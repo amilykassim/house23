@@ -210,7 +210,9 @@ test("side panel: compact layout; every label and action is still there", () => 
     assert.ok(panel.includes('${bare ? "w-14 h-14 text-xl" : "w-12 h-12 text-lg"} rounded-full text-white'))
     assert.ok(panel.includes('${bare ? "text-[24px]" : "text-[20px]"} font-bold'))
     assert.ok(panel.includes("<StayDatesCard"))
-    for (const gone of ["w-[76px]", "text-2xl", "shadow-[0_4px_18px", "min-h-12", "p-[22px]"]) assert.ok(!panel.includes(gone), gone)
+    for (const gone of ["w-[76px]", "text-2xl", "shadow-[0_4px_18px", "p-[22px]"]) assert.ok(!panel.includes(gone), gone)
+    // 48px only on the main button, shaped like Save booking (tests/stay-summary.test.cjs)
+    assert.equal(panel.split("min-h-12").length - 1, 2)
     // Same content
     for (const text of [
         "text-muted-foreground`}>{houseName(stay.house)}</div>",

@@ -1125,11 +1125,12 @@ function StayPanel({
                                 booking={booking}
                                 actions={actions}
                                 onEdit={() => onOpen(true)}
-                                primary={`w-full min-h-11 ${bare ? "text-base" : "text-sm"} rounded-full bg-foreground text-background font-bold hover:bg-foreground/85 transition-[background-color,opacity,transform] duration-200 active:scale-[0.98] disabled:opacity-45`}
+                                // The same shape as New booking's Save booking and the receipt's main button
+                                primary="w-full min-h-12 rounded-xl bg-foreground text-background text-[15px] font-bold hover:bg-foreground/85 transition-[background-color,opacity,transform] duration-200 active:scale-[0.98] disabled:opacity-45"
                             />
                         </div>
                     ) : (
-                        <button type="button" disabled className="min-h-11 rounded-full bg-foreground text-background text-sm font-bold disabled:opacity-45">
+                        <button type="button" disabled className="w-full min-h-12 rounded-xl bg-foreground text-background text-[15px] font-bold disabled:opacity-45">
                             Edit booking
                         </button>
                     )
