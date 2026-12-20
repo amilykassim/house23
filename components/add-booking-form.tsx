@@ -47,6 +47,7 @@ export function AddBookingForm({
     initialHouse,
     initialCheckIn = null,
     initialCheckOut = null,
+    houseFixed = false,
     takenOf,
     onSaved,
     onDone,
@@ -54,6 +55,8 @@ export function AddBookingForm({
     initialHouse: string
     initialCheckIn?: string | null
     initialCheckOut?: string | null
+    /** The house was picked before the form opened (on the Calendar): no house switch */
+    houseFixed?: boolean
     /** Nights a new booking cannot take in a house (lib/new-booking.ts); the server checks again on save */
     takenOf: (house: string) => Set<string>
     /** The booking just recorded */
@@ -175,13 +178,15 @@ export function AddBookingForm({
     return (
         <div className="flex flex-col">
             <div className="px-4 sm:px-5 pt-4 pb-3 flex flex-col gap-3">
-                <SegmentedControl
-                    className="w-full"
-                    itemClassName="flex-1 px-3"
-                    options={houses.map((h) => ({ id: h.slug, label: h.name }))}
-                    value={house}
-                    onChange={pickHouse}
-                />
+                {!houseFixed && (
+                    <SegmentedControl
+                        className="w-full"
+                        itemClassName="flex-1 px-3"
+                        options={houses.map((h) => ({ id: h.slug, label: h.name }))}
+                        value={house}
+                        onChange={pickHouse}
+                    />
+                )}
 
                 <DateRangePicker
                     key={pickerKey}

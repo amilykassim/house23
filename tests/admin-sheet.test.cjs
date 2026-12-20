@@ -43,3 +43,10 @@ test("the backdrop fades its colour from clear, never its opacity", () => {
     assert.ok(backdrop.includes("background-color:rgba(0, 0, 0, 0)"), backdrop)
     assert.ok(!backdrop.includes("opacity"), backdrop)
 })
+
+test("title: a heading under the handle when given; none otherwise (the stay sheet)", () => {
+    const withTitle = renderToStaticMarkup(React.createElement(AdminSheet, { open: true, onClose: () => {}, label: "New booking", title: "New booking" }, React.createElement("p", null, "inside")))
+    assert.match(withTitle, /<h2 class="w-full px-12 pt-3 pb-2.5 text-base font-bold text-foreground text-center truncate">New booking<\/h2>/)
+    assert.ok(withTitle.includes('aria-label="Close"'))
+    assert.ok(!render(true).includes("<h2"))
+})

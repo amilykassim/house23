@@ -88,3 +88,21 @@ test("form: with no dates, the set price waits for them", () => {
     assert.ok(html.includes("Tap a card to pick the dates."))
     assert.ok(html.includes("Add date"))
 })
+
+test("form: house picked on the Calendar: no house switch, everything else the same", () => {
+    const fixed = form({ initialCheckIn: "2099-12-16", initialCheckOut: "2099-12-17", houseFixed: true })
+    const free = form({ initialCheckIn: "2099-12-16", initialCheckOut: "2099-12-17" })
+    assert.ok(!fixed.includes("House 22") && !fixed.includes("aria-pressed"))
+    assert.ok(free.includes("House 22") && free.includes("House 23"))
+    for (const text of ["Check-in", "Guest name", "Free nights", "Amount paid", "Save booking"]) assert.ok(fixed.includes(text), text)
+})
+
+test("calendar: the form names the house in its heading unless it was opened without one", () => {
+    const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
+    assert.ok(page.includes("setAdding(prefill ?? { house: HOUSES[0], checkIn: null, checkOut: null, chooseHouse: true })"))
+    assert.ok(page.includes("houseFixed={!a.chooseHouse}"))
+    assert.ok(page.includes('const addTitle = (a: NewBooking | null) => (a && !a.chooseHouse ? `New booking · ${houseName(a.house)}` : "New booking")'))
+    assert.ok(page.includes("title={addTitle(adding)}") && page.includes("title={addTitle(lastAdding.current)}"))
+    // Opening from a night, a stay or an Airbnb card never asks for the house again
+    assert.ok(page.includes("setAdding({ house, checkIn, checkOut })"))
+})

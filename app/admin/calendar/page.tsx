@@ -66,6 +66,8 @@ interface NewBooking {
     house: string
     checkIn: string | null
     checkOut: string | null
+    /** Opened without a house (a bare ?add=1 link): the form offers the house switch */
+    chooseHouse?: boolean
 }
 interface HouseData {
     blocked: string[]
@@ -160,7 +162,7 @@ export default function AdminCalendarPage() {
             setView(prefill.house)
             setMonth(prefill.checkIn.slice(0, 7))
         }
-        setAdding(prefill ?? { house: HOUSES[0], checkIn: null, checkOut: null })
+        setAdding(prefill ?? { house: HOUSES[0], checkIn: null, checkOut: null, chooseHouse: true })
         // A reload keeps the Calendar, not the form
         window.history.replaceState(null, "", window.location.pathname)
     }, [])
@@ -185,6 +187,24 @@ export default function AdminCalendarPage() {
             setSyncing(false)
         }
     }
+
+    // The New booking form, in the modal or the phone sheet
+    const lastAdding = useRef<NewBooking | null>(null)
+    if (adding) lastAdding.current = adding
+    const addForm = (a: NewBooking) => (
+        <AddBookingForm
+            key={`${a.house}|${a.checkIn}|${a.checkOut}`}
+            initialHouse={a.house}
+            initialCheckIn={a.checkIn}
+            initialCheckOut={a.checkOut}
+            houseFixed={!a.chooseHouse}
+            takenOf={(h) => takenForNew[h] ?? new Set()}
+            onSaved={bookingAdded}
+            onDone={() => setAdding(null)}
+        />
+    )
+    // The house is named in the heading when it was already picked on the calendar
+    const addTitle = (a: NewBooking | null) => (a && !a.chooseHouse ? `New booking · ${houseName(a.house)}` : "New booking")
 
     // Pulled down on a phone: read the bookings and every calendar afresh, quietly
     const { pull, refreshing } = usePullToRefresh(() => {
@@ -706,19 +726,14 @@ export default function AdminCalendarPage() {
                 )}
             </AdminModal>
 
-            <AdminModal open={!!adding} onClose={() => setAdding(null)} labelledBy="new-booking" title="New booking" width="max-w-[440px]" animated>
-                {adding && (
-                    <AddBookingForm
-                        key={`${adding.house}|${adding.checkIn}|${adding.checkOut}`}
-                        initialHouse={adding.house}
-                        initialCheckIn={adding.checkIn}
-                        initialCheckOut={adding.checkOut}
-                        takenOf={(h) => takenForNew[h] ?? new Set()}
-                        onSaved={bookingAdded}
-                        onDone={() => setAdding(null)}
-                    />
-                )}
+            {/* New booking: a modal on wider screens, a bottom sheet on phones like the picked stay */}
+            <AdminModal open={!narrow && !!adding} onClose={() => setAdding(null)} labelledBy="new-booking" title={addTitle(adding)} width="max-w-[440px]" animated>
+                {adding && addForm(adding)}
             </AdminModal>
+            <AdminSheet open={narrow && !!adding} onClose={() => setAdding(null)} label="New booking" title={addTitle(lastAdding.current)}>
+                {/* The last form stays while the sheet slides away; the sheet has its own side padding */}
+                {lastAdding.current && <div className="-mx-4">{addForm(lastAdding.current)}</div>}
+            </AdminSheet>
 
             <AdminModal
                 open={!!modal}
@@ -912,7 +927,7 @@ function StayPanel({
 }) {
     if (!stay) {
         return (
-            <section aria-label="Selected stay" className={`${CARD} p-[22px] text-center text-[15px] text-muted-foreground`}>
+            <section aria-label="Selected stay" className={`${CARD} p-4 text-center text-sm text-muted-foreground`}>
                 No stays to show yet. Bookings and Airbnb reservations appear here when you pick them on the calendar.
             </section>
         )
@@ -944,25 +959,29 @@ function StayPanel({
     const canChange = !!booking && booking.status !== "cancelled" && stay.checkOut > today
 
     return (
-        <section aria-label="Selected stay" className={bare ? "pt-1 flex flex-col gap-3.5" : `${CARD} p-5 sm:p-[22px] flex flex-col gap-3.5`}>
-            <div className="text-[15px] font-semibold text-center text-foreground">{headline}</div>
-            <div className="flex flex-col items-center gap-2 text-center">
-                <span className="w-[76px] h-[76px] rounded-full text-white text-3xl font-bold flex items-center justify-center" style={{ background: color }}>
-                    {stay.kind === "website" ? (stay.guestName ?? "?").trim().charAt(0).toUpperCase() : <Home aria-hidden="true" className="h-8 w-8" />}
+        <section aria-label="Selected stay" className={bare ? "pt-1 flex flex-col gap-3" : `${CARD} p-4 flex flex-col gap-3`}>
+            <div className="text-[13px] text-muted-foreground">
+                <span className="font-semibold text-foreground">{headline}</span> · Velstays · {houseName(stay.house)}
+            </div>
+            <div className="flex items-center gap-3">
+                <span className="shrink-0 w-11 h-11 rounded-full text-white text-lg font-bold flex items-center justify-center" style={{ background: color }}>
+                    {stay.kind === "website" ? (stay.guestName ?? "?").trim().charAt(0).toUpperCase() : <Home aria-hidden="true" className="h-5 w-5" />}
                 </span>
-                <div className="text-2xl font-extrabold tracking-[-0.02em] leading-tight text-foreground [overflow-wrap:anywhere]">{group}</div>
-                <div className="text-[15px] leading-snug text-muted-foreground">
-                    {dayLabel(stay.checkIn)} – {dayLabel(stay.checkOut)} · {plural(nights, "night")}
-                    <br />
-                    Velstays · {houseName(stay.house)}
+                <div className="min-w-0 flex flex-col">
+                    <div className="text-[17px] font-bold tracking-[-0.01em] leading-tight text-foreground [overflow-wrap:anywhere]">{group}</div>
+                    <div className="text-[13px] leading-snug text-muted-foreground">
+                        {dayLabel(stay.checkIn)} – {dayLabel(stay.checkOut)} · {plural(nights, "night")}
+                    </div>
                 </div>
-                <span className="px-3 py-1 rounded-full text-[13px] font-semibold" style={{ background: status.bg, color: status.fg }}>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold" style={{ background: status.bg, color: status.fg }}>
                     {status.text}
                 </span>
                 {stay.linkedEvent && (
-                    <span className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
-                        <span className="flex items-center gap-1.5 font-semibold text-foreground">
-                            <Home aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2.6} />
+                    <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                        <span className="flex items-center gap-1 font-semibold text-foreground">
+                            <Home aria-hidden="true" className="h-3 w-3" strokeWidth={2.6} />
                             Merged with an Airbnb reservation
                         </span>
                         <button type="button" onClick={() => onUnlink(stay.house, stay.id)} className="min-h-8 font-semibold text-foreground underline underline-offset-4">
@@ -972,21 +991,21 @@ function StayPanel({
                 )}
             </div>
             {clash && other && (
-                <div className="rounded-[14px] border border-[#F3C4BE] bg-[#FFF0EE] px-3.5 py-3 flex flex-col gap-1 text-[#A1261A]">
-                    <span className="text-sm font-bold">Double-booked: {plural(clash.nights, "night")}</span>
-                    <span className="text-[13px] leading-snug">
+                <div className="rounded-xl border border-[#F3C4BE] bg-[#FFF0EE] px-3 py-2.5 flex flex-col gap-1 text-[#A1261A]">
+                    <span className="text-[13px] font-bold">Double-booked: {plural(clash.nights, "night")}</span>
+                    <span className="text-xs leading-snug">
                         Overlaps {nameOf(other)} from {dayLabel(clash.from)} to {dayLabel(clash.to)}.{" "}
                         {canResolve ? "Usually it's the same guest: merge them into one booking." : "Open the booking to change its dates, or reject it."}
                     </span>
                     {canResolve && (
-                        <button type="button" onClick={onResolve} className="self-start min-h-10 mt-1 px-4 rounded-full bg-[#A1261A] text-white text-sm font-bold hover:bg-[#8E2016]">
+                        <button type="button" onClick={onResolve} className="self-start min-h-9 mt-0.5 px-3.5 rounded-full bg-[#A1261A] text-white text-[13px] font-bold hover:bg-[#8E2016]">
                             Resolve
                         </button>
                     )}
                 </div>
             )}
-            <div className="rounded-2xl shadow-[0_4px_18px_rgba(0,0,0,0.1)] p-4 flex flex-col gap-3.5">
-                <div className="flex justify-between gap-3 text-sm">
+            <div className="rounded-xl border border-[#EBEBEB] px-3 py-2.5 flex flex-col gap-2">
+                <div className="flex justify-between gap-3 text-[13px]">
                     <div>
                         <div className="font-bold text-foreground">Check-in</div>
                         <div className="text-muted-foreground">{fullDay(stay.checkIn)}</div>
@@ -999,44 +1018,43 @@ function StayPanel({
                     </div>
                 </div>
                 {stay.kind !== "closed" && (
-                    <div className="border-t border-[#EBEBEB] pt-3 flex justify-between items-baseline gap-3">
-                        <span className="text-sm text-muted-foreground">Total</span>
+                    <div className="border-t border-[#EBEBEB] pt-2 flex justify-between items-baseline gap-3">
+                        <span className="text-[13px] text-muted-foreground">Total</span>
                         {booking ? (
                             <span className="text-right">
-                                <span className="text-[17px] font-bold text-foreground">{formatRwf(booking.totalRwf)}</span>
-                                <br />
-                                <span className="text-[13px] text-muted-foreground">≈ {formatUsd(booking.total)}</span>
+                                <span className="text-[15px] font-bold text-foreground">{formatRwf(booking.totalRwf)}</span>
+                                <span className="ml-1.5 text-xs text-muted-foreground">≈ {formatUsd(booking.total)}</span>
                             </span>
                         ) : stay.kind === "reserved" ? (
-                            <span className="text-[15px] font-semibold text-foreground">Paid through Airbnb</span>
+                            <span className="text-[13px] font-semibold text-foreground">Paid through Airbnb</span>
                         ) : (
-                            <span className="text-[15px] text-muted-foreground">Loading…</span>
+                            <span className="text-[13px] text-muted-foreground">Loading…</span>
                         )}
                     </div>
                 )}
             </div>
             {booking?.note && (
-                <div className="rounded-[14px] bg-[#F7F7F7] px-3.5 py-3 flex flex-col gap-0.5">
-                    <span className="text-[13px] font-semibold text-muted-foreground">Note</span>
-                    <span className="text-sm text-foreground whitespace-pre-line [overflow-wrap:anywhere]">{booking.note}</span>
+                <div className="rounded-xl bg-[#F7F7F7] px-3 py-2 flex flex-col">
+                    <span className="text-xs font-semibold text-muted-foreground">Note</span>
+                    <span className="text-[13px] text-foreground whitespace-pre-line [overflow-wrap:anywhere]">{booking.note}</span>
                 </div>
             )}
             {stay.kind === "closed" && !pastBookingWindow(stay, today) && (
                 <button
                     type="button"
                     onClick={onRecord}
-                    className="min-h-12 rounded-full bg-foreground text-background flex items-center justify-center text-[15px] font-bold hover:bg-foreground/85"
+                    className="min-h-11 rounded-full bg-foreground text-background flex items-center justify-center text-sm font-bold hover:bg-foreground/85"
                 >
                     Record this booking
                 </button>
             )}
             {stay.kind === "website" ? (
-                <div className="flex gap-2.5">
-                    <button type="button" onClick={() => onOpen(false)} disabled={!booking} className="flex-1 min-h-12 rounded-full bg-foreground text-background text-[15px] font-bold hover:bg-foreground/85 disabled:opacity-45">
+                <div className="flex gap-2">
+                    <button type="button" onClick={() => onOpen(false)} disabled={!booking} className="flex-1 min-h-11 rounded-full bg-foreground text-background text-sm font-bold hover:bg-foreground/85 disabled:opacity-45">
                         Open booking
                     </button>
                     {canChange && (
-                        <button type="button" onClick={() => onOpen(true)} className="flex-1 min-h-12 rounded-full border border-[#B0B0B0] bg-card text-[15px] font-semibold text-foreground hover:bg-[#F7F7F7]">
+                        <button type="button" onClick={() => onOpen(true)} className="flex-1 min-h-11 rounded-full border border-[#B0B0B0] bg-card text-sm font-semibold text-foreground hover:bg-[#F7F7F7]">
                             Edit booking
                         </button>
                     )}
@@ -1046,7 +1064,7 @@ function StayPanel({
                     href="https://www.airbnb.com/hosting/calendar"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="min-h-12 rounded-full border border-[#B0B0B0] flex items-center justify-center text-[15px] font-semibold text-foreground no-underline hover:bg-[#F7F7F7]"
+                    className="min-h-11 rounded-full border border-[#B0B0B0] flex items-center justify-center text-sm font-semibold text-foreground no-underline hover:bg-[#F7F7F7]"
                 >
                     Manage on Airbnb
                 </a>

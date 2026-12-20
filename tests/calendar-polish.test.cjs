@@ -198,3 +198,45 @@ test("calendar page: pull to refresh reads bookings afresh and every calendar; b
     assert.ok(page.includes('width="max-w-[480px]"\n                animated'))
     assert.ok(page.includes("<BookingDetails booking={modal} actions={actions} compact />"))
 })
+
+// --- The side panel next to the calendar (StayPanel), compact ---
+
+test("side panel: compact layout; every label and action is still there", () => {
+    const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
+    const panel = page.slice(page.indexOf("function StayPanel("))
+    // Smaller: 44px avatar beside the name, 17px name, flat bordered dates card, 44px buttons
+    assert.ok(panel.includes("w-11 h-11 rounded-full text-white text-lg"))
+    assert.ok(panel.includes("text-[17px] font-bold"))
+    assert.ok(panel.includes("rounded-xl border border-[#EBEBEB] px-3 py-2.5"))
+    for (const gone of ["w-[76px]", "text-2xl", "shadow-[0_4px_18px", "min-h-12", "p-[22px]"]) assert.ok(!panel.includes(gone), gone)
+    // Same content
+    for (const text of [
+        "{headline}</span> · Velstays · {houseName(stay.house)}",
+        '{dayLabel(stay.checkIn)} – {dayLabel(stay.checkOut)} · {plural(nights, "night")}',
+        "{status.text}",
+        "Merged with an Airbnb reservation",
+        "Unlink",
+        "Double-booked: {plural(clash.nights, \"night\")}",
+        "Resolve",
+        "Check-in",
+        "Checkout",
+        "{CHECK_IN_TIME}",
+        "{CHECKOUT_TIME}",
+        "{formatRwf(booking.totalRwf)}",
+        "≈ {formatUsd(booking.total)}",
+        "Paid through Airbnb",
+        "Loading…",
+        "{booking.note}",
+        "Record this booking",
+        "Open booking",
+        "Edit booking",
+        "Manage on Airbnb",
+        "No stays to show yet.",
+    ]) {
+        assert.ok(panel.includes(text), text)
+    }
+    // Same actions and conditions
+    for (const code of ["onClick={() => onOpen(false)} disabled={!booking}", "onClick={() => onOpen(true)}", "onClick={onResolve}", "onClick={() => onUnlink(stay.house, stay.id)}", "onClick={onRecord}", "{canChange && (", "{canResolve && (", 'stay.kind === "closed" && !pastBookingWindow(stay, today)']) {
+        assert.ok(panel.includes(code), code)
+    }
+})

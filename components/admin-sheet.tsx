@@ -30,7 +30,20 @@ export function useNarrow(): boolean {
  * Escape and a tap outside close it, Tab stays inside, the page behind
  * doesn't scroll, and focus goes back where it was on close.
  */
-export function AdminSheet({ open, onClose, label, children }: { open: boolean; onClose: () => void; label: string; children: ReactNode }) {
+export function AdminSheet({
+    open,
+    onClose,
+    label,
+    title,
+    children,
+}: {
+    open: boolean
+    onClose: () => void
+    label: string
+    /** A heading under the handle, beside the close button, that stays put while the sheet scrolls */
+    title?: ReactNode
+    children: ReactNode
+}) {
     const sheet = useRef<HTMLDivElement>(null)
     const closeRef = useRef(onClose)
     closeRef.current = onClose
@@ -104,6 +117,7 @@ export function AdminSheet({ open, onClose, label, children }: { open: boolean; 
                             >
                                 <X className="h-4 w-4" />
                             </button>
+                            {title && <h2 className="w-full px-12 pt-3 pb-2.5 text-base font-bold text-foreground text-center truncate">{title}</h2>}
                         </div>
                         {children}
                     </motion.div>
