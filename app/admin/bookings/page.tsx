@@ -13,6 +13,8 @@ import { Fold, StatusPill } from "@/components/admin-booking-review"
 import { Skeleton, rise } from "@/components/admin-motion"
 import { BookingDetails, STATUS_LABEL, useBookingActions, type Booking } from "@/components/booking-details"
 import { compareByStay, firstCurrentIndex, stayLinks, type StayLink } from "@/lib/booking-sequence"
+import { isLinked, postUnlink, readAirbnbLinks, type HouseLinks } from "@/lib/airbnb-merge"
+import { toast } from "sonner"
 
 const PAGE_ARROW =
     "w-11 h-11 rounded-full border border-[#B0B0B0] bg-card flex items-center justify-center text-foreground hover:bg-[#F7F7F7] disabled:text-[#B0B0B0] disabled:border-[#DDDDDD] disabled:hover:bg-card disabled:cursor-not-allowed"
@@ -56,6 +58,23 @@ export default function AdminBookingsPage() {
     useEffect(() => {
         fetchBookings()
     }, [])
+
+    // Bookings merged with an Airbnb reservation keep Airbnb's dates (the server refuses to move them).
+    // Not loaded: the dates look open, and a move is refused with the reason.
+    const [airbnbLinks, setAirbnbLinks] = useState<Record<string, HouseLinks>>({})
+    useEffect(() => {
+        readAirbnbLinks(fetch).then(setAirbnbLinks, () => {})
+    }, [])
+    const linkedToAirbnb = (b: Booking) => !!airbnbLinks[b.house] && isLinked(airbnbLinks[b.house], b.id)
+    const unlink = async (b: Booking) => {
+        try {
+            const res = await postUnlink(fetch, b.house, b.id)
+            setAirbnbLinks((prev) => ({ ...prev, [res.house]: res.links }))
+            toast.success("Unlinked from Airbnb", { description: "The dates can be changed now. The Airbnb reservation shows on its own again." })
+        } catch {
+            toast.error("Couldn't unlink", { description: "Nothing was changed. Try again." })
+        }
+    }
 
     const filtered = useMemo(() => {
         return bookings
@@ -245,7 +264,7 @@ export default function AdminBookingsPage() {
 
                                 {/* Expanded details */}
                                 <Fold open={isExpanded}>
-                                    <BookingDetails booking={booking} actions={actions} />
+                                    <BookingDetails booking={booking} actions={actions} linked={linkedToAirbnb(booking)} onUnlink={() => unlink(booking)} />
                                 </Fold>
                             </div>
                             </Fragment>

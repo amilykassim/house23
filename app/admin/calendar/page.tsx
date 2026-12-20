@@ -36,14 +36,14 @@ import { Collapse, Skeleton, rise, undoable } from "@/components/admin-motion"
 import { AdminSheet, useNarrow } from "@/components/admin-sheet"
 import { AdminModal } from "@/components/admin-modal"
 import { useBookingActions, type Booking, type BookingActions } from "@/components/booking-details"
-import { BookingButtons, BookingSheet, ConfirmDialog } from "@/components/booking-sheet"
+import { BookingButtons, BookingSheet, ConfirmDialog, UnlinkWarning } from "@/components/booking-sheet"
 import { CalendarMonth, colorOf, stayLabel, type CellInfo } from "@/components/calendar-month"
 import { ClosedCard, MergeCard } from "@/components/airbnb-clash-card"
 import { readBookingPrefill } from "@/lib/booking-prefill"
 import { nextDay, takenForNewBooking } from "@/lib/new-booking"
 import { AddBookingForm } from "@/components/add-booking-form"
 import { PullIndicator, usePullToRefresh } from "@/components/pull-to-refresh"
-import { cancelBookingSilently, postDetails, postDismiss, postMerge, postUnlink, readAirbnbLinks, type DetailsRequest, type HouseLinks, type MergeRequest } from "@/lib/airbnb-merge"
+import { cancelBookingSilently, isLinked, postDetails, postDismiss, postMerge, postUnlink, readAirbnbLinks, type DetailsRequest, type HouseLinks, type MergeRequest } from "@/lib/airbnb-merge"
 import { initialDraft } from "@/lib/airbnb-guest"
 import { AirbnbGuestForm } from "@/components/airbnb-guest-form"
 
@@ -345,8 +345,9 @@ export default function AdminCalendarPage() {
 
     // --- Bookings in the modal ---
 
-    // Merged with an Airbnb reservation: its dates are Airbnb's, so Edit booking doesn't move them
-    const linkedToAirbnb = (id: string) => allStays.some((s) => s.id === id && !!s.linkedEvent)
+    // Merged with an Airbnb reservation (as stored, which is what the server checks): its dates are Airbnb's,
+    // so Edit booking doesn't move them. A link whose reservation left Airbnb's feed still counts, and Unlink sits beside the dates.
+    const linkedToAirbnb = (b: Booking) => !!links[b.house] && isLinked(links[b.house], b.id)
     const bookingOf = (stay: CalendarStay | null) => (stay && stay.kind === "website" ? bookings.find((b) => b.id === stay.id) ?? null : null)
     const openBooking = (id: string, changeDates = false) => {
         setModalBooking(id)
@@ -733,13 +734,21 @@ export default function AdminCalendarPage() {
                 animated
                 title={bookingTitle(modal)}
             >
-                {modal && <BookingSheet key={modal.id} booking={modal} actions={actions} linked={linkedToAirbnb(modal.id)} />}
+                {modal && (
+                    <BookingSheet key={modal.id} booking={modal} actions={actions} linked={linkedToAirbnb(modal)} onUnlink={() => unlink(modal.house, modal.id)} />
+                )}
             </AdminModal>
             <AdminSheet open={narrow && !!modal} onClose={closeBooking} label="Booking" title={bookingTitle(lastModal.current)}>
                 {/* The sheet has its own side padding; the booking brings its own */}
                 {lastModal.current && (
                     <div className="-mx-4">
-                        <BookingSheet key={lastModal.current.id} booking={lastModal.current} actions={actions} linked={linkedToAirbnb(lastModal.current.id)} />
+                        <BookingSheet
+                            key={lastModal.current.id}
+                            booking={lastModal.current}
+                            actions={actions}
+                            linked={linkedToAirbnb(lastModal.current)}
+                            onUnlink={() => (lastModal.current ? unlink(lastModal.current.house, lastModal.current.id) : undefined)}
+                        />
                     </div>
                 )}
             </AdminSheet>
@@ -1048,10 +1057,7 @@ function StayPanel({
                     }
                 }}
             >
-                <p>
-                    The booking keeps its guest, total and note. The Airbnb reservation shows on its own again, and these nights may show as
-                    a double booking until you resolve them. No email is sent.
-                </p>
+                <UnlinkWarning />
             </ConfirmDialog>
             {clash && other && (
                 <div className="rounded-xl border border-[#F3C4BE] bg-[#FFF0EE] px-3 py-2.5 flex flex-col gap-1 text-[#A1261A]">

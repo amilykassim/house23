@@ -197,7 +197,7 @@ test("calendar page: pull to refresh reads bookings afresh and every calendar; b
     assert.ok(page.includes("<PullIndicator pull={pull} refreshing={refreshing} />"))
     assert.ok(page.includes('width="max-w-[440px]"\n                animated'))
     // The booking is the quiet receipt with Edit booking (components/booking-sheet.tsx)
-    assert.ok(page.includes("{modal && <BookingSheet key={modal.id} booking={modal} actions={actions} linked={linkedToAirbnb(modal.id)} />}"))
+    assert.ok(page.includes("<BookingSheet key={modal.id} booking={modal} actions={actions} linked={linkedToAirbnb(modal)} onUnlink={() => unlink(modal.house, modal.id)} />"))
 })
 
 // --- The side panel next to the calendar (StayPanel), compact ---
@@ -244,9 +244,9 @@ test("side panel: compact layout; every label and action is still there", () => 
 test("calendar: a booking opens as a modal on wider screens and a bottom sheet on phones, same content", () => {
     const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
     assert.ok(/<AdminModal\s+open=\{!narrow && !!modal\}\s+onClose=\{closeBooking\}\s+labelledBy="booking-modal"/.test(page))
-    assert.ok(page.includes("{modal && <BookingSheet key={modal.id} booking={modal} actions={actions} linked={linkedToAirbnb(modal.id)} />}"))
+    assert.ok(page.includes("<BookingSheet key={modal.id} booking={modal} actions={actions} linked={linkedToAirbnb(modal)} onUnlink={() => unlink(modal.house, modal.id)} />"))
     assert.ok(page.includes('<AdminSheet open={narrow && !!modal} onClose={closeBooking} label="Booking" title={bookingTitle(lastModal.current)}>'))
-    assert.ok(page.includes("<BookingSheet key={lastModal.current.id} booking={lastModal.current} actions={actions} linked={linkedToAirbnb(lastModal.current.id)} />"))
+    assert.ok(/<BookingSheet\s+key=\{lastModal\.current\.id\}\s+booking=\{lastModal\.current\}\s+actions=\{actions\}\s+linked=\{linkedToAirbnb\(lastModal\.current\)\}/.test(page))
     assert.equal(page.split("<BookingSheet").length - 1, 2, "the same BookingSheet in both")
     // The old details panel and its Done button are gone from the Calendar (the Bookings page keeps BookingDetails)
     assert.ok(!page.includes("<BookingDetails"))
@@ -276,7 +276,7 @@ test("Unlink opens a pop-up first; only its Unlink button takes the link away", 
     // onUnlink is called once, from the pop-up's confirm, and the pop-up closes after the server answers, even if it failed
     assert.equal(panel.split("onUnlink(stay.house, stay.id)").length - 1, 1)
     const dialog = panel.slice(panel.indexOf("<ConfirmDialog"), panel.indexOf("</ConfirmDialog>"))
-    for (const text of ['title="Unlink from Airbnb?"', 'confirm="Unlink"', 'keep="Keep linked"', "busy={unlinking}", "open={askUnlink && !!stay.linkedEvent}", "onClose={() => setAskUnlink(false)}", "No email is sent."]) {
+    for (const text of ['title="Unlink from Airbnb?"', 'confirm="Unlink"', 'keep="Keep linked"', "busy={unlinking}", "open={askUnlink && !!stay.linkedEvent}", "onClose={() => setAskUnlink(false)}", "<UnlinkWarning />"]) {
         assert.ok(dialog.includes(text), text)
     }
     assert.ok(/await onUnlink\(stay\.house, stay\.id\)\s*\} finally \{\s*setUnlinking\(false\)\s*setAskUnlink\(false\)/.test(dialog))
@@ -294,7 +294,7 @@ test("ConfirmDialog: the stay button says Keep it unless told otherwise; the boo
     assert.ok(dialog.includes("{last.keep}"))
     assert.ok(!dialog.includes(">\n                                Keep it\n"))
     // cancel, reject, confirm again and delete pass no keep, so they still read Keep it
-    const receipt = src.slice(0, src.indexOf("export function ConfirmDialog("))
+    const receipt = src.slice(src.indexOf("export function BookingButtons("), src.indexOf("// --- Edit booking ---"))
     assert.equal((receipt.match(/<ConfirmDialog/g) || []).length, 3)
     assert.ok(!/<ConfirmDialog[^>]*keep=/.test(receipt))
 })
@@ -314,5 +314,15 @@ test("stay card: the name opens the full booking; Open booking and Edit details 
     // Add guest details on an Airbnb reservation is untouched
     assert.ok(panel.includes("Add guest details"))
     // Merged bookings open with their dates fixed
-    assert.ok(page.includes("const linkedToAirbnb = (id: string) => allStays.some((s) => s.id === id && !!s.linkedEvent)"))
+    // Merged bookings open with their dates fixed: by the stored links, as the server checks
+    assert.ok(page.includes("const linkedToAirbnb = (b: Booking) => !!links[b.house] && isLinked(links[b.house], b.id)"))
+})
+
+test("Bookings page: merged bookings keep Airbnb's dates, by the stored links, with Unlink beside them", () => {
+    const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/bookings/page.tsx"), "utf8")
+    assert.ok(page.includes("readAirbnbLinks(fetch).then(setAirbnbLinks, () => {})"))
+    assert.ok(page.includes("const linkedToAirbnb = (b: Booking) => !!airbnbLinks[b.house] && isLinked(airbnbLinks[b.house], b.id)"))
+    assert.ok(page.includes("<BookingDetails booking={booking} actions={actions} linked={linkedToAirbnb(booking)} onUnlink={() => unlink(booking)} />"))
+    assert.ok(/const res = await postUnlink\(fetch, b\.house, b\.id\)\s*setAirbnbLinks\(\(prev\) => \(\{ \.\.\.prev, \[res\.house\]: res\.links \}\)\)/.test(page))
+    assert.ok(page.includes('toast.error("Couldn\'t unlink"'))
 })

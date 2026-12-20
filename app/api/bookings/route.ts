@@ -11,6 +11,7 @@ import {
     findGuideAccess,
     getBlockedDates,
     getBookingForUpdate,
+    getHouseSetting,
     insertBooking,
     listBookings,
     setBookingContact,
@@ -23,6 +24,7 @@ import {
 } from "@/lib/store"
 import { USD_TO_RWF } from "@/lib/currency"
 import { planStayChange } from "@/lib/booking-dates"
+import { isLinked, readHouseLinks } from "@/lib/airbnb-merge"
 import { cleanNote, NOTE_MAX } from "@/lib/booking-note"
 
 export const dynamic = "force-dynamic"
@@ -304,7 +306,8 @@ function readStayAmounts(body: Record<string, unknown>): { error: string } | { n
 /**
  * Inside a transaction, with the booking locked: move it to checkIn..checkOut,
  * and set a new amount and head count when different ones are given. A
- * confirmed booking's blocks move with it. A refusal writes nothing.
+ * confirmed booking's blocks move with it. A refusal writes nothing. A
+ * booking merged with an Airbnb reservation keeps its dates (409).
  */
 async function applyStayChange(
     tx: Db,
@@ -314,6 +317,18 @@ async function applyStayChange(
 ): Promise<{ ok: true; booking: Booking | null } | { ok: false; outcome: Outcome }> {
     const { id } = booking
     const { checkIn, checkOut, newRwf, newGuests } = change
+    // Merged with an Airbnb reservation: its dates are Airbnb's. Guests and total still change.
+    if (checkIn !== booking.checkIn || checkOut !== booking.checkOut) {
+        if (isLinked(readHouseLinks(await getHouseSetting("airbnb-links", booking.house, tx)), id)) {
+            return {
+                ok: false,
+                outcome: {
+                    status: 409,
+                    json: { error: "This booking is merged with an Airbnb reservation, so its dates are Airbnb's. Unlink it first to move it.", linked: true },
+                },
+            }
+        }
+    }
     const plan = planStayChange({
         booking,
         checkIn,

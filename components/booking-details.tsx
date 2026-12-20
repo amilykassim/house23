@@ -11,6 +11,7 @@ import { BUTTON_DARK, BUTTON_OUTLINE, ConfirmPanel, Fold, RejectPanel } from "@/
 import { DateRangePicker, dayKey } from "@/components/date-range-picker"
 import { takenNightsForMove } from "@/lib/booking-dates"
 import { NOTE_MAX } from "@/lib/booking-note"
+import { SetByAirbnb } from "@/components/booking-sheet"
 
 // One booking's details and everything that can be done to it (accept,
 // reject, change status or dates, delete). Shared by the Bookings page, where
@@ -377,7 +378,21 @@ export interface BookingEdit {
 export type BookingActions = ReturnType<typeof useBookingActions>
 
 /** A booking's details and actions: the inside of its row on the Bookings page. */
-export function BookingDetails({ booking, actions, compact = false }: { booking: Booking; actions: BookingActions; compact?: boolean }) {
+export function BookingDetails({
+    booking,
+    actions,
+    compact = false,
+    linked = false,
+    onUnlink = () => {},
+}: {
+    booking: Booking
+    actions: BookingActions
+    compact?: boolean
+    /** Merged with an Airbnb reservation: the dates are Airbnb's (the server refuses to move them) */
+    linked?: boolean
+    /** Takes the Airbnb link away (asked first), so the dates can move */
+    onUnlink?: () => Promise<void> | void
+}) {
     const {
         updatingStatus,
         deletingBooking,
@@ -443,7 +458,7 @@ export function BookingDetails({ booking, actions, compact = false }: { booking:
                             aria-expanded={editingDates === booking.id}
                             className="self-start min-h-11 -mb-2 text-sm font-semibold text-foreground underline underline-offset-4"
                         >
-                            Change dates, total or guests
+                            {linked ? "Change total or guests" : "Change dates, total or guests"}
                         </button>
                     )}
                 </div>
@@ -485,15 +500,27 @@ export function BookingDetails({ booking, actions, compact = false }: { booking:
                     }}
                     className={compact ? "rounded-xl border border-[#DDDDDD] p-3 flex flex-col gap-2.5" : "rounded-xl border border-[#DDDDDD] p-4 flex flex-col gap-3"}
                 >
-                    <DateRangePicker
-                        compact={compact}
-                        startLabel="Check-in"
-                        endLabel="Check-out"
-                        start={datesDraft.checkIn}
-                        end={datesDraft.checkOut}
-                        onChange={(checkIn, checkOut) => setDatesDraft((d) => ({ ...d, checkIn, checkOut }))}
-                        unavailable={takenForMove?.id === booking.id ? takenForMove.nights : undefined}
-                    />
+                    {linked ? (
+                        <div className="rounded-xl bg-[#F7F7F7] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                            <span className="flex flex-col">
+                                <span className={PANEL_TITLE}>Dates</span>
+                                <span className="text-[15px] text-foreground">
+                                    {format(parseISO(booking.checkIn), "EEE, MMM d")} → {format(parseISO(booking.checkOut), "EEE, MMM d")}
+                                </span>
+                            </span>
+                            <SetByAirbnb onUnlink={onUnlink} />
+                        </div>
+                    ) : (
+                        <DateRangePicker
+                            compact={compact}
+                            startLabel="Check-in"
+                            endLabel="Check-out"
+                            start={datesDraft.checkIn}
+                            end={datesDraft.checkOut}
+                            onChange={(checkIn, checkOut) => setDatesDraft((d) => ({ ...d, checkIn, checkOut }))}
+                            unavailable={takenForMove?.id === booking.id ? takenForMove.nights : undefined}
+                        />
+                    )}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         <label className={FIELD}>
                             <span className={PANEL_TITLE}>Total, RWF</span>
@@ -523,7 +550,7 @@ export function BookingDetails({ booking, actions, compact = false }: { booking:
                         </label>
                     </div>
                     <p className="text-[13px] text-muted-foreground">
-                        {booking.status === "confirmed"
+                        {booking.status === "confirmed" && !linked
                             ? "The calendar moves with the booking: the old nights open up and the new ones are blocked. "
                             : ""}
                         The total and guests stay as they are unless you change them. No email is sent to the guest.

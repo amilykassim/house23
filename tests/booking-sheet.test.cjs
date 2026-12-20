@@ -9,7 +9,8 @@ const fs = require("fs")
 const path = require("path")
 const React = require("react")
 const { renderToStaticMarkup } = require("react-dom/server")
-const { BookingSheet, BookingButtons } = require("../components/booking-sheet.tsx")
+const { BookingSheet, BookingButtons, SetByAirbnb } = require("../components/booking-sheet.tsx")
+const { BookingDetails } = require("../components/booking-details.tsx")
 const { useBookingActions } = require("../components/booking-details.tsx")
 const { rangeCells } = require("../components/date-range-picker.tsx")
 
@@ -335,4 +336,48 @@ test("edit, not merged: unchanged, the dates are picked as before", () => {
     const drifted = editLinked(base, false, otherDraft)
     assert.ok(drifted.includes("Apr 1 → Apr 3"))
     assert.ok(drifted.includes("Set price · 2 nights"))
+})
+
+test("Set by Airbnb: the lock, the words and an Unlink button; nothing pops up until it is pressed", () => {
+    const html = renderToStaticMarkup(React.createElement(SetByAirbnb, { onUnlink: noop }))
+    assert.ok(html.includes("Set by Airbnb"))
+    assert.deepEqual(buttons(html), ["Unlink"])
+    assert.ok(!html.includes("alertdialog"))
+    // The pop-up asks first with the stay card's words; it closes, then unlinks
+    const src = fs.readFileSync(path.join(__dirname, "../components/booking-sheet.tsx"), "utf8")
+    const part = src.slice(src.indexOf("export function SetByAirbnb("), src.indexOf("// --- The pop-up that asks first ---"))
+    for (const t of ['title="Unlink from Airbnb?"', 'confirm="Unlink"', 'keep="Keep linked"', "<UnlinkWarning />"]) assert.ok(part.includes(t), t)
+    assert.ok(/onConfirm=\{\(\) => \{\s*setAsk\(false\)\s*void onUnlink\(\)/.test(part))
+})
+
+test("edit, merged with Airbnb: Unlink sits beside the fixed dates", () => {
+    const html = editLinked(base, true)
+    assert.ok(buttons(html).includes("Unlink"))
+    assert.ok(!buttons(editLinked(base, false)).includes("Unlink"))
+})
+
+// --- The Bookings page's Change dates ---
+
+const detailsPanel = (booking, linked, over = {}) =>
+    renderToStaticMarkup(React.createElement(BookingDetails, { booking, linked, actions: { ...state(over), saveNote: noop, setConfirmDelete: noop, setRejectingBooking: noop, setConfirmingBooking: noop, setSelectedReason: noop, ...over } }))
+
+test("Bookings page, merged: Change total or guests; the dates show as set by Airbnb with Unlink; total and guests stay editable", () => {
+    const html = detailsPanel(base, true, { editingDates: base.id, ...otherDraft })
+    assert.ok(html.includes("Change total or guests"))
+    assert.ok(!html.includes("Change dates, total or guests"))
+    assert.ok(html.includes("Set by Airbnb"))
+    assert.ok(html.includes("Tue, Mar 10 → Sat, Mar 14"), "the booking's own dates, not the draft's")
+    assert.ok(!html.includes("Check-out</"), "no date picker")
+    assert.ok(!html.includes("The calendar moves with the booking"))
+    assert.ok(html.includes("Total, RWF"))
+    assert.ok(html.includes("Guests</span>"))
+})
+
+test("Bookings page, not merged: unchanged, the date picker and its words as before", () => {
+    for (const html of [detailsPanel(base, false, { editingDates: base.id }), detailsPanel(base, undefined, { editingDates: base.id })]) {
+        assert.ok(html.includes("Change dates, total or guests"))
+        assert.ok(!html.includes("Set by Airbnb"))
+        assert.ok(html.includes("The calendar moves with the booking"))
+        assert.ok(html.includes("Check-out"))
+    }
 })

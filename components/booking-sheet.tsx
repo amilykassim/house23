@@ -49,7 +49,18 @@ type Ask = "cancel" | "reject" | "confirm" | "delete" | null
  * A booking's receipt and Edit booking. Edit is open while `actions.editingDates` is this booking.
  * `linked`: merged with an Airbnb reservation, so its dates are Airbnb's and Edit doesn't move them.
  */
-export function BookingSheet({ booking, actions, linked = false }: { booking: Booking; actions: BookingActions; linked?: boolean }) {
+export function BookingSheet({
+    booking,
+    actions,
+    linked = false,
+    onUnlink = () => {},
+}: {
+    booking: Booking
+    actions: BookingActions
+    linked?: boolean
+    /** Takes the Airbnb link away (asked first), so the dates can move */
+    onUnlink?: () => Promise<void> | void
+}) {
     const editing = actions.editingDates === booking.id
     // Only a switch between the receipt and Edit plays the rise, not the first opening
     const shownFirst = useRef(editing)
@@ -59,7 +70,7 @@ export function BookingSheet({ booking, actions, linked = false }: { booking: Bo
     return (
         <div className="flex flex-col">
             {editing ? (
-                <EditBooking key="edit" booking={booking} actions={actions} linked={linked} rise={switched.current} />
+                <EditBooking key="edit" booking={booking} actions={actions} linked={linked} onUnlink={onUnlink} rise={switched.current} />
             ) : (
                 <Receipt key="view" booking={booking} actions={actions} rise={switched.current} />
             )}
@@ -303,7 +314,19 @@ export function BookingButtons({
 
 // --- Edit booking ---
 
-function EditBooking({ booking, actions, linked, rise }: { booking: Booking; actions: BookingActions; linked: boolean; rise: boolean }) {
+function EditBooking({
+    booking,
+    actions,
+    linked,
+    onUnlink,
+    rise,
+}: {
+    booking: Booking
+    actions: BookingActions
+    linked: boolean
+    onUnlink: () => Promise<void> | void
+    rise: boolean
+}) {
     const { datesDraft, setDatesDraft, takenForMove, savingEdit, saveEdit, setEditingDates } = actions
     const [name, setName] = useState(booking.guestName)
     const [phone, setPhone] = useState(booking.guestPhone)
@@ -391,10 +414,7 @@ function EditBooking({ booking, actions, linked, rise }: { booking: Booking; act
                                         <span className="text-[16px]">
                                             {shortDay(booking.checkIn)} → {shortDay(booking.checkOut)}
                                         </span>
-                                        <span className="flex items-center gap-1 text-xs font-semibold text-muted-foreground">
-                                            <Lock aria-hidden="true" className="h-3 w-3" strokeWidth={2.6} />
-                                            Set by Airbnb
-                                        </span>
+                                        <SetByAirbnb onUnlink={onUnlink} />
                                     </span>
                                 </div>
                             ) : (
@@ -493,6 +513,54 @@ function EditBooking({ booking, actions, linked, rise }: { booking: Booking; act
                 </button>
             </Rise>
         </form>
+    )
+}
+
+// --- Merged with Airbnb: the dates are Airbnb's ---
+
+// The server refuses to move a booking merged with an Airbnb reservation
+// (PATCH /api/bookings, 409). Where its dates would be picked (Edit booking
+// here, Change dates on the Bookings page) they show as "Set by Airbnb", with
+// Unlink beside them: it asks first, then the dates can move again.
+
+/** What unlinking does, in the pop-up that asks first (the stay card's Unlink too). */
+export function UnlinkWarning() {
+    return (
+        <p>
+            The booking keeps its guest, total and note. The Airbnb reservation shows on its own again, and these nights may show as a
+            double booking until you resolve them. No email is sent.
+        </p>
+    )
+}
+
+/**
+ * "Set by Airbnb · Unlink". The pop-up closes first and the unlink follows, so
+ * it fades out before the dates open up; the page tells the host with a toast.
+ */
+export function SetByAirbnb({ onUnlink }: { onUnlink: () => Promise<void> | void }) {
+    const [ask, setAsk] = useState(false)
+    return (
+        <span className="flex items-center gap-1 text-xs font-semibold text-muted-foreground">
+            <Lock aria-hidden="true" className="h-3 w-3" strokeWidth={2.6} />
+            Set by Airbnb ·
+            <button type="button" onClick={() => setAsk(true)} className="min-h-8 font-semibold text-foreground underline underline-offset-4">
+                Unlink
+            </button>
+            <ConfirmDialog
+                open={ask}
+                onClose={() => setAsk(false)}
+                busy={false}
+                title="Unlink from Airbnb?"
+                confirm="Unlink"
+                keep="Keep linked"
+                onConfirm={() => {
+                    setAsk(false)
+                    void onUnlink()
+                }}
+            >
+                <UnlinkWarning />
+            </ConfirmDialog>
+        </span>
     )
 }
 

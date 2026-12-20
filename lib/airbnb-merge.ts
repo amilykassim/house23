@@ -37,6 +37,14 @@ export function withLink(current: HouseLinks, key: string, bookingId: string): H
     return { links, dismissed: current.dismissed }
 }
 
+/**
+ * Whether `bookingId` stands for an Airbnb reservation (is merged with one).
+ * Its dates are then Airbnb's: the server refuses to move them until it is unlinked.
+ */
+export function isLinked(current: HouseLinks, bookingId: string): boolean {
+    return Object.values(current.links).includes(bookingId)
+}
+
 /** Every link of `bookingId` removed. */
 export function withoutBooking(current: HouseLinks, bookingId: string): HouseLinks {
     return { links: Object.fromEntries(Object.entries(current.links).filter(([, id]) => id !== bookingId)), dismissed: current.dismissed }
