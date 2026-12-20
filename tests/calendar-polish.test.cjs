@@ -196,7 +196,7 @@ test("calendar page: pull to refresh reads bookings afresh and every calendar; b
     for (const load of ["loadBookings<Booking>().then(setBookings", "loadBlocked(),", "loadAirbnb(),", "loadReads(),", "loadLinks(),"]) assert.ok(page.includes(load), load)
     assert.ok(page.includes("<PullIndicator pull={pull} refreshing={refreshing} />"))
     assert.ok(page.includes('width="max-w-[480px]"\n                animated'))
-    assert.ok(page.includes("<BookingDetails booking={modal} actions={actions} compact />"))
+    assert.ok(page.includes("<BookingDetails booking={b} actions={actions} compact />"))
 })
 
 // --- The side panel next to the calendar (StayPanel), compact ---
@@ -239,4 +239,16 @@ test("side panel: compact layout; every label and action is still there", () => 
     for (const code of ["onClick={() => onOpen(false)} disabled={!booking}", "onClick={() => onOpen(true)}", "onClick={onResolve}", "onClick={() => onUnlink(stay.house, stay.id)}", "onClick={onRecord}", "{canChange && (", "{canResolve && (", 'stay.kind === "closed" && !pastBookingWindow(stay, today)']) {
         assert.ok(panel.includes(code), code)
     }
+})
+
+test("calendar: a booking opens as a modal on wider screens and a bottom sheet on phones, same content", () => {
+    const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
+    assert.ok(/<AdminModal\s+open=\{!narrow && !!modal\}\s+onClose=\{closeBooking\}\s+labelledBy="booking-modal"/.test(page))
+    assert.ok(page.includes("{modal && bookingBody(modal)}"))
+    assert.ok(page.includes('<AdminSheet open={narrow && !!modal} onClose={closeBooking} label="Booking" title={bookingTitle(lastModal.current)}>'))
+    assert.ok(page.includes("{bookingBody(lastModal.current)}"))
+    assert.ok(page.includes("<BookingDetails booking={b} actions={actions} compact />"))
+    // The sheet keeps a Done button, and closing goes through closeBooking (which folds any open form)
+    assert.ok(/onClick=\{closeBooking\} className="w-full min-h-12[^"]*">\s*Done/.test(page))
+    assert.equal(page.split("<BookingDetails").length - 1, 1, "one BookingDetails, shared by both")
 })

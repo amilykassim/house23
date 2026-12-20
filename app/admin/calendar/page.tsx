@@ -369,6 +369,18 @@ export default function AdminCalendarPage() {
         actions.setConfirmingBooking(null)
     }
     const modal = modalBooking ? bookings.find((b) => b.id === modalBooking) ?? null : null
+    // The last booking shown stays in the phone sheet while it slides away
+    const lastModal = useRef<Booking | null>(null)
+    if (modal) lastModal.current = modal
+    const bookingTitle = (b: Booking | null) => (b ? `${b.guestName} · ${dayLabel(b.checkIn)} → ${dayLabel(b.checkOut)}` : "")
+    const bookingBody = (b: Booking) => (
+        <div className="pt-3">
+            <p className="px-4 sm:px-5 pb-2.5 text-[13px] text-muted-foreground">
+                {b.houseName} · {plural(b.nights, "night")}
+            </p>
+            <BookingDetails booking={b} actions={actions} compact />
+        </div>
+    )
 
     // --- Airbnb stays that need a decision (no email goes to the guest from any of these) ---
 
@@ -735,28 +747,34 @@ export default function AdminCalendarPage() {
                 {lastAdding.current && <div className="-mx-4">{addForm(lastAdding.current)}</div>}
             </AdminSheet>
 
+            {/* A booking: a modal on wider screens, a bottom sheet on phones like the picked stay */}
             <AdminModal
-                open={!!modal}
+                open={!narrow && !!modal}
                 onClose={closeBooking}
                 labelledBy="booking-modal"
                 width="max-w-[480px]"
                 animated
-                title={modal ? `${modal.guestName} · ${dayLabel(modal.checkIn)} → ${dayLabel(modal.checkOut)}` : ""}
+                title={bookingTitle(modal)}
                 footer={
                     <button type="button" onClick={closeBooking} className="min-h-12 px-7 rounded-xl bg-foreground text-background text-[15px] font-bold hover:bg-foreground/85">
                         Done
                     </button>
                 }
             >
-                {modal && (
-                    <div className="pt-3">
-                        <p className="px-4 sm:px-5 pb-2.5 text-[13px] text-muted-foreground">
-                            {modal.houseName} · {plural(modal.nights, "night")}
-                        </p>
-                        <BookingDetails booking={modal} actions={actions} compact />
+                {modal && bookingBody(modal)}
+            </AdminModal>
+            <AdminSheet open={narrow && !!modal} onClose={closeBooking} label="Booking" title={bookingTitle(lastModal.current)}>
+                {lastModal.current && (
+                    <div className="-mx-4">
+                        {bookingBody(lastModal.current)}
+                        <div className="sticky bottom-0 bg-card px-4 pt-2 pb-1">
+                            <button type="button" onClick={closeBooking} className="w-full min-h-12 rounded-xl bg-foreground text-background text-[15px] font-bold hover:bg-foreground/85">
+                                Done
+                            </button>
+                        </div>
                     </div>
                 )}
-            </AdminModal>
+            </AdminSheet>
         </div>
         </>
     )
