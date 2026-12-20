@@ -1,7 +1,7 @@
 "use client"
 
-import { useState, useEffect } from "react"
-import { DollarSign, Check, Loader2, Pencil } from "lucide-react"
+import { useState, useEffect, useRef } from "react"
+import { DollarSign, Check, ChevronDown, Loader2, Pencil } from "lucide-react"
 import { toast } from "sonner"
 import { houses } from "@/lib/houses"
 import { savingsPercent, type HousePricing, type PricingData } from "@/lib/pricing"
@@ -132,7 +132,10 @@ export function PricingHouse({
     )
 }
 
-export function PricingManager() {
+export function PricingManager({ defaultOpen = false }: { defaultOpen?: boolean } = {}) {
+    // Closed at first: prices and the house photo load on the first open only
+    const [open, setOpen] = useState(defaultOpen)
+    const fetched = useRef(false)
     const [pricing, setPricing] = useState<PricingData | null>(null)
     const [loading, setLoading] = useState(true)
     // House 23 (the first house) opens first; the switch slides to the others
@@ -143,12 +146,14 @@ export function PricingManager() {
     const [saving, setSaving] = useState(false)
 
     useEffect(() => {
+        if (!open || fetched.current) return
+        fetched.current = true
         fetch("/api/prices")
             .then((res) => res.json())
             .then((data) => setPricing(data))
             .catch(() => {})
             .finally(() => setLoading(false))
-    }, [])
+    }, [open])
 
     const pickHouse = (slug: string) => {
         if (slug === selected) return
@@ -246,16 +251,27 @@ export function PricingManager() {
     return (
         <div className="bg-card rounded-2xl border border-border p-5 sm:p-6">
             {/* Header: the title, and the house switch beside it (under it on a phone) */}
-            <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
-                <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+                <button
+                    type="button"
+                    onClick={() => setOpen((o) => !o)}
+                    aria-expanded={open}
+                    aria-controls="pricing-body"
+                    className="flex-1 min-w-[220px] flex items-center gap-3 text-left"
+                >
+                    <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
                         <DollarSign className="h-5 w-5 text-primary" />
                     </div>
-                    <div>
+                    <div className="min-w-0">
                         <h2 className="text-base font-semibold text-foreground">Pricing</h2>
                         <p className="text-xs text-muted-foreground">Update rates for each property</p>
                     </div>
-                </div>
+                    <ChevronDown
+                        aria-hidden="true"
+                        className={`m-chevron ml-auto h-4 w-4 shrink-0 text-muted-foreground ${open ? "rotate-180" : ""}`}
+                    />
+                </button>
+                {open && (
                 <SegmentedControl
                     className="w-full sm:w-[300px]"
                     itemClassName="flex-1 px-4 whitespace-nowrap"
@@ -263,8 +279,11 @@ export function PricingManager() {
                     value={selected}
                     onChange={pickHouse}
                 />
+                )}
             </div>
 
+            {open && (
+            <div id="pricing-body" className="m-rise mt-5">
             {loading ? (
                 <div className="flex flex-col gap-3" aria-label="Loading prices">
                     <Skeleton className="h-11 w-48 rounded-xl" />
@@ -281,6 +300,8 @@ export function PricingManager() {
                     <PricingHouse house={house} pricing={housePricing} edit={edit} />
                 </div>
             ) : null}
+            </div>
+            )}
         </div>
     )
 }

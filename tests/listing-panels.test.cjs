@@ -55,9 +55,21 @@ test("photo order preview: a short list (a category filter) is shown whole, and 
     assert.equal(JSON.stringify(three), before)
 })
 
-test("pricing: the house switch, with House 23 picked first", () => {
+test("pricing: closed at first, header only (no switch, no house photo, no prices)", () => {
+    const { result: html, calls } = withFetchSpy(() => renderToStaticMarkup(React.createElement(PricingManager)))
+    const t = text(html)
+    assert.ok(t.includes("Pricing"))
+    assert.ok(/aria-expanded="false"[^>]*aria-controls="pricing-body"/.test(html), "the header is a closed toggle")
+    assert.ok(!html.includes('id="pricing-body"'))
+    assert.ok(!t.includes("House 23") && !t.includes("House 22"), "no house switch while closed")
+    assert.ok(!html.includes("<img"))
+    assert.equal(calls.length, 0)
+})
+
+test("pricing, opened: the house switch, with House 23 picked first", () => {
     assert.equal(houses[0].slug, "house-23", "House 23 is the first house")
-    const { result: html } = withFetchSpy(() => renderToStaticMarkup(React.createElement(PricingManager)))
+    const { result: html } = withFetchSpy(() => renderToStaticMarkup(React.createElement(PricingManager, { defaultOpen: true })))
+    assert.ok(/aria-expanded="true"/.test(html))
     assert.ok(/aria-pressed="true"[^>]*>(<span[^>]*><\/span>)?<span[^>]*>House 23</.test(html), "House 23 selected")
     assert.ok(/aria-pressed="false"[^>]*>(<span[^>]*><\/span>)?<span[^>]*>House 22</.test(html), "House 22 one tap away")
     assert.ok(html.includes('aria-label="Loading prices"'), "loading shows placeholders, not both houses")
