@@ -119,3 +119,16 @@ test("insights: the house switch is still the sliding switch; only the period mo
     assert.equal(src.split("<SegmentedControl").length - 1, 1, "one switch: the houses")
     assert.match(src, /<PillMenu\s+options=\{PERIOD_KINDS\}\s+value=\{kind\}\s+onChange=\{pickKind\}/)
 })
+
+// --- The period and the personal switch, one line on every screen ---
+
+test("insights: the period and the Take off personal switch share one line that never wraps", () => {
+    const html = insights("kind=month&at=2026-12-10")
+    const row = html.match(/<div class="([^"]*)"><div class="([^"]*)"><button[^>]*aria-label="Previous month"/)
+    assert.ok(row, "the row holds the period group")
+    assert.ok(!row[1].split(" ").includes("flex-wrap"), "the row does not wrap")
+    assert.ok(row[1].includes("justify-between"))
+    assert.ok(row[2].split(" ").includes("min-w-0"), "the period group can shrink")
+    assert.match(html, /role="switch"[^>]*class="shrink-0 [^"]*whitespace-nowrap/, "the switch keeps its size and one line")
+    assert.match(html, /<span class="min-w-0 sm:min-w-\[150px\] text-center text-\[15px\] sm:text-\[17px\][^"]*">December 2026<\/span>/, "on phones the title may break instead")
+})

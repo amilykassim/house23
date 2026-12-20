@@ -73,7 +73,7 @@ function PersonalToggle({ after, onChange }: { after: boolean; onChange: (after:
             role="switch"
             aria-checked={after}
             onClick={() => onChange(!after)}
-            className={`min-h-11 pl-2.5 pr-4 rounded-full border bg-card flex items-center gap-2.5 text-sm font-semibold text-foreground ${after ? "border-foreground ring-1 ring-foreground" : "border-[#B0B0B0]"}`}
+            className={`shrink-0 min-h-11 pl-2 pr-3 sm:pl-2.5 sm:pr-4 rounded-full border bg-card flex items-center gap-2 sm:gap-2.5 text-[13px] sm:text-sm font-semibold text-foreground whitespace-nowrap ${after ? "border-foreground ring-1 ring-foreground" : "border-[#B0B0B0]"}`}
         >
             <span className={`relative w-9 h-[22px] shrink-0 rounded-full transition-colors duration-200 motion-reduce:transition-none ${after ? "bg-foreground" : "bg-[#C9C9C9]"}`}>
                 <span
@@ -405,25 +405,26 @@ export function EarningsInsights({
 
             {/* Headline */}
             <section className="flex flex-col gap-1">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
+                {/* Period and the personal switch share one line, phones too */}
+                <div className="flex items-center justify-between gap-2 sm:gap-3">
+                <div className="min-w-0 flex items-center gap-1 sm:gap-2">
                     {kind !== "custom" && (
                         <button
                             type="button"
                             onClick={() => shift(-1)}
                             aria-label={`Previous ${kind}`}
-                            className="w-11 h-11 rounded-full border border-[#B0B0B0] bg-card flex items-center justify-center text-foreground hover:bg-[#F7F7F7]"
+                            className="shrink-0 w-11 h-11 rounded-full border border-[#B0B0B0] bg-card flex items-center justify-center text-foreground hover:bg-[#F7F7F7]"
                         >
                             <ChevronLeft className="h-4 w-4" />
                         </button>
                     )}
-                    <span className="min-w-[150px] text-center text-[17px] font-bold tracking-[-0.01em] text-foreground">{periodTitle(period)}</span>
+                    <span className="min-w-0 sm:min-w-[150px] text-center text-[15px] sm:text-[17px] leading-tight font-bold tracking-[-0.01em] text-foreground">{periodTitle(period)}</span>
                     {kind !== "custom" && (
                         <button
                             type="button"
                             onClick={() => shift(1)}
                             aria-label={`Next ${kind}`}
-                            className="w-11 h-11 rounded-full border border-[#B0B0B0] bg-card flex items-center justify-center text-foreground hover:bg-[#F7F7F7]"
+                            className="shrink-0 w-11 h-11 rounded-full border border-[#B0B0B0] bg-card flex items-center justify-center text-foreground hover:bg-[#F7F7F7]"
                         >
                             <ChevronRight className="h-4 w-4" />
                         </button>
