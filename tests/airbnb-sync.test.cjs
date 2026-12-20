@@ -40,11 +40,12 @@ test("Sync on Airbnb opens Airbnb's host calendar in a new tab, with the way to 
 
 const page = fs.readFileSync(path.join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
 
-test("the button sits in the Airbnb calendar sync card, after Sync now", () => {
+test("the button left the Airbnb calendar sync card: it's in the sheet after a booking change", () => {
     const card = page.slice(page.indexOf('aria-labelledby="airbnb-sync"'), page.indexOf("</section>", page.indexOf('aria-labelledby="airbnb-sync"')))
-    assert.ok(card.includes("<SyncOnAirbnb />"))
-    assert.ok(card.indexOf("Sync now") < card.indexOf("<SyncOnAirbnb />"))
-    // Sync now still reads blocked nights, Airbnb, reads and links, as before
+    assert.ok(!card.includes("SyncOnAirbnb"))
+    assert.ok(!page.includes("SyncOnAirbnb"))
+    // The card keeps Sync now, which still reads blocked nights, Airbnb, reads and links, as before
+    assert.ok(card.includes("Sync now"))
     assert.ok(page.includes("await Promise.all([loadBlocked(), loadAirbnb(), loadReads(), loadLinks()])"))
 })
 

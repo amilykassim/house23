@@ -48,7 +48,7 @@ import { initialDraft } from "@/lib/airbnb-guest"
 import { AirbnbGuestForm } from "@/components/airbnb-guest-form"
 import { AirbnbLinkedRow, StayBadges, StayDatesCard } from "@/components/stay-summary"
 import { feedSilence } from "@/lib/airbnb-feed-health"
-import { FeedSilenceBanner, SyncOnAirbnb } from "@/components/airbnb-sync"
+import { FeedSilenceBanner } from "@/components/airbnb-sync"
 
 const BOTH = "both"
 const HOUSES = houses.map((h) => h.slug)
@@ -614,8 +614,6 @@ export default function AdminCalendarPage() {
                                 {syncing ? "Syncing..." : "Sync now"}
                             </button>
                         </div>
-                        {/* Airbnb re-reads our calendar about every 3 hours; this has it do so now */}
-                        <SyncOnAirbnb />
                     </section>
                 </div>
             </div>

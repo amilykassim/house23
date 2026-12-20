@@ -30,3 +30,26 @@ export function silenceTitle(s: { hours: number | null }): string {
     if (s.hours >= 48) return `Airbnb hasn't read your calendar for ${Math.floor(s.hours / 24)} days`
     return `Airbnb hasn't read your calendar for ${s.hours} hours`
 }
+
+/** A booking as far as Airbnb's calendar cares: which nights it holds. */
+export interface HeldStay {
+    status: string
+    checkIn: string
+    checkOut: string
+}
+
+// The nights from today on that a booking closes on Airbnb (through our
+// calendar link): only a confirmed booking blocks nights.
+function heldFromToday(stay: HeldStay | null | undefined, today: string): string {
+    if (!stay || stay.status !== "confirmed" || stay.checkOut <= today) return ""
+    return `${stay.checkIn < today ? today : stay.checkIn}|${stay.checkOut}`
+}
+
+/**
+ * Whether a change to a booking opens or closes nights on Airbnb, so it is
+ * worth asking the host to sync there now. `before` null: the booking was just
+ * added; `after` null: it was deleted. Past nights don't count.
+ */
+export function changesAirbnbNights(before: HeldStay | null | undefined, after: HeldStay | null | undefined, today: string): boolean {
+    return heldFromToday(before, today) !== heldFromToday(after, today)
+}

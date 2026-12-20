@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation"
 import localFont from "next/font/local"
 import { motion } from "motion/react"
 import { preventIOSAutoZoom } from "@/lib/ios-zoom"
+import { SyncOnAirbnbSheet } from "@/components/airbnb-sync"
 
 // The back office uses its own face; overriding --font-sans re-points every
 // font utility inside the admin shell. The file is self-hosted so the build
@@ -146,6 +147,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
             {/* Page content — offset for fixed header */}
             <main className="flex-1 pt-16">{children}</main>
+            {/* Pops up after a booking is added, moved or deleted */}
+            <SyncOnAirbnbSheet />
         </div>
     )
 }

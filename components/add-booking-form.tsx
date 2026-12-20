@@ -12,6 +12,8 @@ import { forgetBookings } from "@/lib/admin-data"
 import { NOTE_MAX } from "@/lib/booking-note"
 import { nightsInICal } from "@/lib/new-booking"
 import type { Booking } from "@/components/booking-details"
+import { askToSyncOnAirbnb } from "@/components/airbnb-sync"
+import { changesAirbnbNights } from "@/lib/airbnb-feed-health"
 
 // Recording a booking by hand, in a modal on the Calendar. Moved here from the
 // Add booking page (app/admin/add), with a note added: confirmed at once,
@@ -144,6 +146,7 @@ export function AddBookingForm({
             const { booking } = (await res.json()) as { booking: Booking }
             onSaved(booking)
             const today = dayKey(new Date())
+            if (changesAirbnbNights(null, booking, today)) askToSyncOnAirbnb(booking.house)
             const upcoming = Array.from({ length: nights }, (_, i) => dayKey(addDays(parseISO(checkIn), i))).filter((d) => d >= today)
             setSaved({
                 id: booking.id,

@@ -12,6 +12,8 @@ import { DateRangePicker, dayKey } from "@/components/date-range-picker"
 import { takenNightsForMove } from "@/lib/booking-dates"
 import { NOTE_MAX } from "@/lib/booking-note"
 import { SetByAirbnb } from "@/components/booking-sheet"
+import { askToSyncOnAirbnb } from "@/components/airbnb-sync"
+import { changesAirbnbNights } from "@/lib/airbnb-feed-health"
 
 // One booking's details and everything that can be done to it (accept,
 // reject, change status or dates, delete). Shared by the Bookings page, where
@@ -220,6 +222,7 @@ export function useBookingActions(
             options.onChanged?.(booking.id)
             setBookings((prev) => prev.map((b) => (b.id === booking.id ? { ...b, ...data.booking } : b)))
             setEditingDates(null)
+            if (changesAirbnbNights(booking, data.booking, dayKey(new Date()))) askToSyncOnAirbnb(booking.house)
             toast.success("Booking updated", {
                 description: `${format(parseISO(data.booking.checkIn), "MMM d")} → ${format(parseISO(data.booking.checkOut), "MMM d")} · ${plural(data.booking.nights, "night")} · ${plural(data.booking.guests, "guest")} · ${formatRwf(data.booking.totalRwf)}`,
             })
@@ -285,6 +288,7 @@ export function useBookingActions(
             setBookings((prev) => prev.map((b) => (b.id === booking.id ? { ...b, ...data.booking } : b)))
             setEditingDates(null)
             toast.success("Booking updated")
+            if (changesAirbnbNights(booking, data.booking, dayKey(new Date()))) askToSyncOnAirbnb(booking.house)
             return true
         } catch {
             toast.error("Couldn't save the changes", { description: "Nothing was changed. Try again." })
@@ -303,6 +307,8 @@ export function useBookingActions(
             if (res.ok) {
                 forgetBookings()
                 options.onChanged?.(id)
+                const gone = bookings.find((b) => b.id === id)
+                if (gone && changesAirbnbNights(gone, null, dayKey(new Date()))) askToSyncOnAirbnb(gone.house)
                 setBookings((prev) => prev.filter((b) => b.id !== id))
                 options.onDeleted?.(id)
                 setConfirmDelete(null)
