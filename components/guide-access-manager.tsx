@@ -14,6 +14,7 @@ import {
     AlertCircle,
     CheckCircle2,
     Smartphone,
+    ChevronDown,
 } from "lucide-react"
 import { toast } from "sonner"
 
@@ -26,6 +27,8 @@ interface GuideAccessEntry {
 }
 
 export function GuideAccessManager() {
+    // Closed at first; the codes still load so the header can show how many are active
+    const [open, setOpen] = useState(false)
     const [entries, setEntries] = useState<GuideAccessEntry[]>([])
     const [loading, setLoading] = useState(true)
     const [adding, setAdding] = useState(false)
@@ -226,23 +229,35 @@ export function GuideAccessManager() {
 
     return (
         <div className="bg-card rounded-2xl border border-border p-5 sm:p-6">
-            <div className="flex items-center justify-between mb-5">
-                <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-violet-500/10 flex items-center justify-center">
-                        <KeyRound className="h-5 w-5 text-violet-600 dark:text-violet-400" />
-                    </div>
-                    <div>
-                        <h2 className="text-base font-semibold text-foreground">House Guide Access</h2>
-                        <p className="text-xs text-muted-foreground">
-                            Manage who can access the house guide
-                        </p>
-                    </div>
+            <button
+                type="button"
+                onClick={() => setOpen((o) => !o)}
+                aria-expanded={open}
+                aria-controls="guide-access-body"
+                className="w-full flex items-center gap-3 text-left"
+            >
+                <div className="w-10 h-10 rounded-xl bg-violet-500/10 flex items-center justify-center shrink-0">
+                    <KeyRound className="h-5 w-5 text-violet-600 dark:text-violet-400" />
                 </div>
-                <span className="text-xs font-medium text-violet-600 dark:text-violet-400 bg-violet-500/10 px-2.5 py-1 rounded-full">
-                    {entries.length} active
-                </span>
-            </div>
+                <div className="flex-1 min-w-0">
+                    <h2 className="text-base font-semibold text-foreground">House Guide Access</h2>
+                    <p className="text-xs text-muted-foreground">
+                        Manage who can access the house guide
+                    </p>
+                </div>
+                {!loading && (
+                    <span className="shrink-0 text-xs font-medium text-violet-600 dark:text-violet-400 bg-violet-500/10 px-2.5 py-1 rounded-full">
+                        {entries.length} active
+                    </span>
+                )}
+                <ChevronDown
+                    aria-hidden="true"
+                    className={`m-chevron h-4 w-4 shrink-0 text-muted-foreground ${open ? "rotate-180" : ""}`}
+                />
+            </button>
 
+            {open && (
+            <div id="guide-access-body" className="m-rise mt-5">
             {loading ? (
                 <div className="flex items-center justify-center py-8">
                     <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
@@ -459,6 +474,8 @@ export function GuideAccessManager() {
                         </div>
                     )}
                 </>
+            )}
+            </div>
             )}
         </div>
     )

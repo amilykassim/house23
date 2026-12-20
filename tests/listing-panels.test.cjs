@@ -95,3 +95,15 @@ test("pricing house: editing a figure opens a field whose focus is a black borde
     assert.ok(!/ring/.test(input[0]))
     assert.ok(text(html).includes("$51"), "other figures still show")
 })
+
+test("guide access: closed at first, header only (no Add Code, no codes, no bulk delete)", () => {
+    const { GuideAccessManager } = require("../components/guide-access-manager.tsx")
+    const { result: html } = withFetchSpy(() => renderToStaticMarkup(React.createElement(GuideAccessManager)))
+    const t = text(html)
+    assert.ok(t.includes("House Guide Access"))
+    assert.ok(/aria-expanded="false"[^>]*aria-controls="guide-access-body"/.test(html), "the header is a closed toggle")
+    assert.ok(!html.includes('id="guide-access-body"'), "the body is not in the page")
+    assert.ok(!t.includes("Add Code"))
+    assert.ok(!t.includes("Delete all"))
+    assert.ok(!t.includes("0 active"), "no count flashes as 0 while the codes load")
+})
