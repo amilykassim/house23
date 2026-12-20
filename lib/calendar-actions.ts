@@ -47,6 +47,25 @@ export async function readAirbnb(fetcher: Fetch, house: string): Promise<{ dates
     }
 }
 
+/** Every house's "Checked on Airbnb" ticks: booking id to the dates ticked. Rejects when they can't be read. */
+export async function readAirbnbChecked(fetcher: Fetch): Promise<Record<string, Record<string, string>>> {
+    const res = await fetcher("/api/airbnb-checked")
+    if (!res.ok) throw new Error(`Checked on Airbnb: ${res.status}`)
+    const data = await res.json()
+    return data && typeof data.houses === "object" && data.houses ? data.houses : {}
+}
+
+/** Tick a booking as checked on Airbnb, or take the tick away. Resolves to its house's ticks; rejects when refused. */
+export async function postAirbnbChecked(fetcher: Fetch, bookingId: string, checked: boolean): Promise<{ house: string; checked: Record<string, string> }> {
+    const res = await fetcher("/api/airbnb-checked", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bookingId, checked }),
+    })
+    if (!res.ok) throw new Error(`Checked on Airbnb: ${res.status}`)
+    return res.json()
+}
+
 /** The last downloads of a house's export link. Null when they can't be read. */
 export async function readFeedReads(fetcher: Fetch, house: string): Promise<FeedRead[] | null> {
     try {

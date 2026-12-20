@@ -61,7 +61,8 @@ CREATE TABLE IF NOT EXISTS expenses (
 );
 
 -- Per-house config documents. key is one of:
--- 'prices', 'photo-order', 'photo-categories', 'calendar-config', 'feed-reads'
+-- 'prices', 'photo-order', 'photo-categories', 'calendar-config', 'feed-reads',
+-- 'airbnb-links', 'airbnb-checked'
 CREATE TABLE IF NOT EXISTS house_settings (
     key   text NOT NULL,
     house text NOT NULL,

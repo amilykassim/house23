@@ -7,7 +7,8 @@
 // lists the nights it closed because of ours. The only nights Airbnb's link
 // shows are its reservations ("Reserved") and nights closed by hand on Airbnb
 // ("Airbnb (Not available)"). So a night of ours counts as closed on Airbnb
-// only when Airbnb's link shows it; any other night may be open there.
+// only when Airbnb's link shows it; any other night may be open there, so the
+// host looks on Airbnb and ticks the booking as checked.
 
 import { stayNights } from "./date-ranges"
 
@@ -37,30 +38,49 @@ export function openOnAirbnb(booking: OpenCheckBooking, airbnb: AirbnbRead | nul
     return stayNights(booking.checkIn, booking.checkOut).filter((n) => n >= today && !taken.has(n))
 }
 
-/** The booking's nights still to come: what "1 of 2 nights" counts against. */
-export function upcomingNights(booking: OpenCheckBooking, today: string): number {
-    return stayNights(booking.checkIn, booking.checkOut).filter((n) => n >= today).length
+/** The booking's nights from today on. */
+export function upcomingNightsOf(booking: OpenCheckBooking, today: string): string[] {
+    return stayNights(booking.checkIn, booking.checkOut).filter((n) => n >= today)
 }
 
-/** "1 of 2 nights is open on Airbnb", "Both nights are open on Airbnb", ... */
-export function openTitle(open: number, upcoming: number): string {
-    if (open >= upcoming) {
-        if (upcoming === 1) return "This night is open on Airbnb"
-        if (upcoming === 2) return "Both nights are open on Airbnb"
-        return `All ${upcoming} nights are open on Airbnb`
+// --- "Checked on Airbnb": the host's tick, per booking ---
+//
+// Since Airbnb's link can't show the nights it closed because of ours, the
+// host looks on Airbnb and ticks the booking. The tick keeps the dates it was
+// given for ("checkIn:checkOut"): when the booking moves, it asks again.
+
+/** Ticks of one house: booking id to the dates ticked, "checkIn:checkOut". */
+export type CheckedMap = Record<string, string>
+
+export const checkedKey = (b: { checkIn: string; checkOut: string }) => `${b.checkIn}:${b.checkOut}`
+
+/** A stored value as a CheckedMap; anything malformed is dropped. */
+export function readChecked(value: unknown): CheckedMap {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {}
+    const out: CheckedMap = {}
+    for (const [id, key] of Object.entries(value as Record<string, unknown>)) {
+        if (typeof key === "string" && /^\d{4}-\d{2}-\d{2}:\d{4}-\d{2}-\d{2}$/.test(key)) out[id] = key
     }
-    return `${open} of ${upcoming} nights ${open === 1 ? "is" : "are"} open on Airbnb`
+    return out
 }
 
-/** Consecutive nights as runs: first night and last night (not the checkout day). */
-export function nightRuns(nights: string[]): { first: string; last: string }[] {
-    const runs: { first: string; last: string }[] = []
-    for (const n of [...nights].sort()) {
-        const run = runs[runs.length - 1]
-        if (run && stayNights(run.last, n).length === 1) run.last = n
-        else runs.push({ first: n, last: n })
-    }
-    return runs
+/** The map with a booking ticked for these dates (`key`), or its tick taken away (`null`). */
+export function withChecked(map: CheckedMap, bookingId: string, key: string | null): CheckedMap {
+    const next = { ...map }
+    if (key === null) delete next[bookingId]
+    else next[bookingId] = key
+    return next
+}
+
+/**
+ * Whether a booking asks to be checked on Airbnb: confirmed, with nights from
+ * today on, its house's Airbnb link read, some of those nights not shown on
+ * Airbnb (nights Airbnb shows are proof enough), and no tick for its current
+ * dates. Unknown (Airbnb not read yet, no Airbnb link): it doesn't ask.
+ */
+export function needsAirbnbCheck(booking: OpenCheckBooking & { id: string }, airbnb: AirbnbRead | null | undefined, checked: CheckedMap, today: string): boolean {
+    if (openOnAirbnb(booking, airbnb, today).length === 0) return false
+    return checked[booking.id] !== checkedKey(booking)
 }
 
 /** One download of our calendar link, as recorded by the link itself. */
