@@ -106,3 +106,11 @@ test("calendar: the form names the house in its heading unless it was opened wit
     // Opening from a night, a stay or an Airbnb card never asks for the house again
     assert.ok(page.includes("setAdding({ house, checkIn, checkOut })"))
 })
+
+test("Save booking is black like the back office's other main buttons, not the accent colour", () => {
+    const src = require("fs").readFileSync(require("path").join(__dirname, "../components/add-booking-form.tsx"), "utf8")
+    const save = src.slice(src.lastIndexOf("<button", src.indexOf("Save booking")), src.indexOf("Save booking"))
+    assert.ok(save.includes("bg-foreground text-background"))
+    assert.ok(save.includes("disabled:opacity-45"), "still faded until it can be saved")
+    assert.ok(!save.includes("bg-primary"))
+})

@@ -380,7 +380,8 @@ export function BookingDetails({ booking, actions, compact = false }: { booking:
                     <p className="text-muted-foreground">
                         {plural(booking.nights, "night")} · {booking.id}
                     </p>
-                    {booking.status !== "cancelled" && !checkOutPassed && (
+                    {/* Past stays too: dates, total and guests can be put right after the guest has left */}
+                    {booking.status !== "cancelled" && (
                         <button
                             type="button"
                             onClick={() => openDatesForm(booking)}

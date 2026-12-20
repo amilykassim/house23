@@ -972,7 +972,8 @@ function StayPanel({
                 ? { text: "Pending · doesn't block nights", bg: "#FEF3C7", fg: "#92400E" }
                 : { text: "Confirmed", bg: "#DBEAFE", fg: "#1E40AF" }
     const other = clash ? (clash.first.id === stay.id ? clash.second : clash.first) : null
-    const canChange = !!booking && booking.status !== "cancelled" && stay.checkOut > today
+    // Past stays too: dates, total and guests can be put right after the guest has left
+    const canChange = !!booking && booking.status !== "cancelled"
 
     return (
         <section aria-label="Selected stay" className={bare ? "pt-1 flex flex-col gap-3" : `${CARD} p-4 flex flex-col gap-3`}>
@@ -1095,20 +1096,22 @@ function StayPanel({
                     </button>
                 )}
                 {stay.kind === "website" ? (
-                    <div className="flex gap-2">
-                        <button type="button" onClick={() => onOpen(false)} disabled={!booking} className="flex-1 min-h-11 rounded-full bg-foreground text-background text-sm font-bold hover:bg-foreground/85 disabled:opacity-45">
-                            Open booking
-                        </button>
-                        {airbnbGuest ? (
-                            <button type="button" onClick={() => setEditing(true)} className="flex-1 min-h-11 rounded-full border border-[#B0B0B0] bg-card text-sm font-semibold text-foreground hover:bg-[#F7F7F7]">
-                                Edit details
+                    <div className="flex flex-col gap-2">
+                        <div className="flex gap-2">
+                            <button type="button" onClick={() => onOpen(false)} disabled={!booking} className="flex-1 min-h-11 rounded-full bg-foreground text-background text-sm font-bold hover:bg-foreground/85 disabled:opacity-45">
+                                Open booking
                             </button>
-                        ) : (
-                            canChange && (
+                            {canChange && (
                                 <button type="button" onClick={() => onOpen(true)} className="flex-1 min-h-11 rounded-full border border-[#B0B0B0] bg-card text-sm font-semibold text-foreground hover:bg-[#F7F7F7]">
                                     Edit booking
                                 </button>
-                            )
+                            )}
+                        </div>
+                        {/* A guest recorded from an Airbnb stay: name, guests, payout, phone and note in one place */}
+                        {airbnbGuest && (
+                            <button type="button" onClick={() => setEditing(true)} className="min-h-11 rounded-full border border-[#B0B0B0] bg-card text-sm font-semibold text-foreground hover:bg-[#F7F7F7]">
+                                Edit details
+                            </button>
                         )}
                     </div>
                 ) : canAddDetails ? (

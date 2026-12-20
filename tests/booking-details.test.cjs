@@ -91,10 +91,30 @@ for (const [bName, booking] of bookings) {
             const note = renderToStaticMarkup(React.createElement(NotePanel, { booking, onSave: async () => true }))
             assert.ok(note.includes("Add a note"))
             assert.equal(after.split(note).length - 1, 1, "the note panel shows once")
-            assert.equal(after.replace(note, ""), before)
+            // The second: a stay whose checkout has passed can have its dates, total and guests
+            // changed too (cancelled ones still can't), so its "Change dates" link shows
+            let rest = after.replace(note, "")
+            const changeDates = /<button type="button" aria-expanded="(true|false)" class="self-start min-h-11 -mb-2 text-sm font-semibold text-foreground underline underline-offset-4">Change dates, total or guests<\/button>/
+            if (bName.endsWith("checked out")) {
+                assert.ok(!changeDates.test(before), "the old page hid it once checked out")
+                assert.equal(rest.split(changeDates).length - 2, 1, "shown once")
+                rest = rest.replace(changeDates, "")
+            }
+            assert.equal(rest, before)
         })
     }
 }
+
+test("Change dates, total or guests: on past stays too, never on cancelled ones", () => {
+    const html = (b) => renderToStaticMarkup(React.createElement(BookingDetails, { booking: b, actions: state() }))
+    const past = { ...base, checkIn: "2020-03-10", checkOut: "2020-03-14" }
+    assert.ok(html(past).includes("Change dates, total or guests"), "confirmed, checked out")
+    assert.ok(html({ ...past, status: "pending" }).includes("Change dates, total or guests"), "pending, checked out")
+    assert.ok(html({ ...past, source: "manual" }).includes("Change dates, total or guests"), "added by hand, checked out")
+    assert.ok(html(base).includes("Change dates, total or guests"), "upcoming, as before")
+    assert.ok(!html({ ...past, status: "cancelled" }).includes("Change dates, total or guests"), "cancelled, checked out")
+    assert.ok(!html({ ...base, status: "cancelled" }).includes("Change dates, total or guests"), "cancelled, upcoming")
+})
 
 test("the markup shows what the page showed: guest, stay, payment, actions", () => {
     const html = renderToStaticMarkup(React.createElement(BookingDetails, { booking: { ...base, status: "pending" }, actions: state() }))

@@ -375,3 +375,28 @@ dbTest("control: re-confirming the cancelled booking blocks all its nights again
     await call("PATCH", { id: "BK-1", status: "confirmed" })
     assert.deepEqual((await blocked()).filter((d) => d < "2027-01-20"), ["2027-01-10", "2027-01-11", "2027-01-12", "2027-01-13"])
 })
+
+// The Calendar and Bookings now offer "Change dates, total or guests" on stays that are over
+dbTest("a stay that is over can be changed: dates, total and guests; past nights blocked by hand don't stand in the way; no email", async () => {
+    await seed()
+    await sql(`INSERT INTO bookings (id, house, house_name, guest_name, guest_phone, check_in, check_out, nights, free_nights,
+                   price_per_night, total, total_rwf, status, source, guests) VALUES
+        ('BK-9', 'house-22', 'House 22', 'Guest Nine', '', '2020-03-10', '2020-03-12', 2, 0, 51, 102, 150000, 'confirmed', 'manual', 1)`)
+    await sql(`INSERT INTO blocked_dates (house, date) VALUES ('house-22', '2020-03-10'), ('house-22', '2020-03-11'), ('house-22', '2020-03-13')`)
+    globalThis.__fakeResend?.reset?.()
+    const { status, json } = await call("PATCH", { id: "BK-9", checkIn: "2020-03-11", checkOut: "2020-03-14", totalRwf: 210000, guests: 3 })
+    assert.equal(status, 200, JSON.stringify(json))
+    assert.deepEqual(await row("BK-9"), {
+        id: "BK-9", status: "confirmed", checkIn: "2020-03-11", checkOut: "2020-03-14", nights: 3, freeNights: 0,
+        total: 142.76, totalRwf: 210000, pricePerNight: 51, guestName: "Guest Nine",
+    })
+    assert.equal((await sql(`SELECT guests FROM bookings WHERE id = 'BK-9'`))[0].guests, 3)
+    // Its nights moved with it; the upcoming ones are untouched
+    assert.deepEqual(await blocked(), ["2020-03-11", "2020-03-12", "2020-03-13", "2027-01-10", "2027-01-11", "2027-01-12", "2027-01-20", "2027-01-21", "2027-01-30"])
+    // Another booking's nights still can't be taken, past or not
+    await sql(`INSERT INTO bookings (id, house, house_name, guest_name, guest_phone, check_in, check_out, nights, price_per_night, total, total_rwf, status)
+               VALUES ('BK-10', 'house-22', 'House 22', 'Guest Ten', '', '2020-03-20', '2020-03-22', 2, 51, 102, 150000, 'confirmed')`)
+    assert.equal((await call("PATCH", { id: "BK-9", checkIn: "2020-03-19", checkOut: "2020-03-21" })).status, 409)
+    await new Promise((r) => setTimeout(r, 50))
+    assert.deepEqual(globalThis.__fakeResend?.attempts ?? [], [])
+})

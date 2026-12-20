@@ -287,7 +287,7 @@ export function AddBookingForm({
                     type="button"
                     onClick={handleSave}
                     disabled={!canSave}
-                    className="w-full min-h-12 rounded-xl bg-primary text-primary-foreground text-[15px] font-bold flex items-center justify-center gap-2 hover:bg-primary/90 transition-colors disabled:opacity-45 disabled:hover:bg-primary"
+                    className="w-full min-h-12 rounded-xl bg-foreground text-background text-[15px] font-bold flex items-center justify-center gap-2 hover:bg-foreground/85 transition-colors disabled:opacity-45 disabled:hover:bg-foreground"
                 >
                     {saving && <Loader2 className="h-4 w-4 animate-spin" />}
                     {paid > 0 ? `Save booking · ${paid.toLocaleString("en-US")} RWF` : "Save booking"}

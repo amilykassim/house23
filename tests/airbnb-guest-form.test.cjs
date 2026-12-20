@@ -123,9 +123,15 @@ test("card: a Reserved stay with no clash offers Add guest details and a small O
     assert.ok(/\) : \(\s*<a\s+href="https:\/\/www\.airbnb\.com\/hosting\/calendar"[\s\S]*?Manage on Airbnb/.test(panel))
 })
 
-test("card: a guest recorded this way (linked, by hand) gets Edit details instead of Edit booking; others keep Edit booking", () => {
+test("card: every booking keeps Edit booking, past stays too; a guest recorded from Airbnb also gets Edit details", () => {
     assert.ok(panel.includes('const airbnbGuest = stay.kind === "website" && !!stay.linkedEvent && booking?.source === "manual"'))
-    assert.ok(/\{airbnbGuest \? \([\s\S]*?Edit details[\s\S]*?\) : \(\s*canChange && \([\s\S]*?onClick=\{\(\) => onOpen\(true\)\}[\s\S]*?Edit booking/.test(panel))
+    // Cancelled bookings aside, any booking can be changed, whenever its stay was
+    assert.ok(panel.includes('const canChange = !!booking && booking.status !== "cancelled"\n'))
+    assert.ok(!/const canChange = [^\n]*today/.test(panel))
+    const buttons = panel.slice(panel.indexOf('{stay.kind === "website" ? ('), panel.indexOf(") : canAddDetails ? ("))
+    assert.ok(/Open booking[\s\S]*?\{canChange && \([\s\S]*?onClick=\{\(\) => onOpen\(true\)\}[\s\S]*?Edit booking/.test(buttons), "Edit booking for every booking that can change")
+    assert.ok(/\{airbnbGuest && \(\s*<button type="button" onClick=\{\(\) => setEditing\(true\)\}[^>]*>\s*Edit details/.test(buttons), "Edit details as well, not instead")
+    assert.ok(!/airbnbGuest \?/.test(buttons), "no longer one or the other")
 })
 
 test("card: the form takes the card's place; it starts from the saved booking or from nothing; it ends on save or cancel", () => {
