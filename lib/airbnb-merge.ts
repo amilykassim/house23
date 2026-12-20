@@ -127,6 +127,23 @@ export function postMerge<B>(fetcher: Fetch, body: MergeRequest) {
     return send<{ booking: B; house: string; links: HouseLinks }>(fetcher, "/api/airbnb-links", "POST", { action: "merge", ...body })
 }
 
+export interface DetailsRequest {
+    house: string
+    /** The Airbnb reservation's dates: the booking keeps them */
+    start: string
+    end: string
+    guestName: string
+    guests: number
+    guestPhone: string
+    totalRwf: number
+    note: string
+}
+
+/** Record (first time) or update the guest of an Airbnb reservation. No email goes out. */
+export function postDetails<B>(fetcher: Fetch, body: DetailsRequest) {
+    return send<{ booking: B; house: string; links: HouseLinks }>(fetcher, "/api/airbnb-links", "POST", { action: "details", ...body })
+}
+
 export function postUnlink(fetcher: Fetch, house: string, bookingId: string) {
     return send<{ house: string; links: HouseLinks }>(fetcher, "/api/airbnb-links", "POST", { action: "unlink", house, bookingId })
 }

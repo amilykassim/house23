@@ -307,6 +307,10 @@ html.light {
 @keyframes m-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 .admin-motion .m-skeleton { background: linear-gradient(90deg, #F2F2F2 25%, #E8E8E8 37%, #F2F2F2 63%); background-size: 400% 100%; animation: m-shimmer 1.3s ease infinite; }
 
+/* A letter or icon that changes in place (the stay card's avatar as a name is typed) */
+@keyframes m-pop { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
+.admin-motion .m-pop { display: inline-block; animation: m-pop var(--m-med) var(--m-ease) both; }
+
 /* The fuse on an undo toast */
 @keyframes m-fuse { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 .m-fuse { transform-origin: left; animation: m-fuse var(--m-fuse, 4500ms) linear forwards; }

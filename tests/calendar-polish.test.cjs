@@ -236,7 +236,7 @@ test("side panel: compact layout; every label and action is still there", () => 
         assert.ok(panel.includes(text), text)
     }
     // Same actions and conditions
-    for (const code of ["onClick={() => onOpen(false)} disabled={!booking}", "onClick={() => onOpen(true)}", "onClick={onResolve}", "onClick={() => onUnlink(stay.house, stay.id)}", "onClick={onRecord}", "{canChange && (", "{canResolve && (", 'stay.kind === "closed" && !pastBookingWindow(stay, today)']) {
+    for (const code of ["onClick={() => onOpen(false)} disabled={!booking}", "onClick={() => onOpen(true)}", "onClick={onResolve}", "onClick={() => onUnlink(stay.house, stay.id)}", "onClick={onRecord}", "canChange && (", "{canResolve && (", 'stay.kind === "closed" && !pastBookingWindow(stay, today)']) {
         assert.ok(panel.includes(code), code)
     }
 })
