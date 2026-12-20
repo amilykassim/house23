@@ -205,24 +205,24 @@ test("calendar page: pull to refresh reads bookings afresh and every calendar; b
 test("side panel: compact layout; every label and action is still there", () => {
     const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
     const panel = page.slice(page.indexOf("function StayPanel("))
-    // Smaller: 44px avatar beside the name, 17px name, flat bordered dates card, 44px buttons
-    assert.ok(panel.includes("w-11 h-11 rounded-full text-white text-lg"))
-    assert.ok(panel.includes("text-[17px] font-bold"))
-    assert.ok(panel.includes("rounded-xl border border-[#EBEBEB] px-3 py-2.5"))
+    // Option B: 48px avatar beside a 20px name, badges under it, one dates card (components/stay-summary.tsx)
+    assert.ok(panel.includes("w-12 h-12 rounded-full text-white text-lg"))
+    assert.ok(panel.includes("text-[20px] font-bold"))
+    assert.ok(panel.includes("<StayDatesCard"))
     for (const gone of ["w-[76px]", "text-2xl", "shadow-[0_4px_18px", "min-h-12", "p-[22px]"]) assert.ok(!panel.includes(gone), gone)
     // Same content
     for (const text of [
-        "{headline}</span> · Velstays · {houseName(stay.house)}",
+        "{houseName(stay.house)}</div>",
         '{dayLabel(stay.checkIn)} – {dayLabel(stay.checkOut)} · {plural(nights, "night")}',
-        "{status.text}",
-        "Merged with an Airbnb reservation",
-        "Unlink",
+        "<StayBadges headline={headline} now={now} status={status} />",
+        "<AirbnbLinkedRow onUnlink={() => setAskUnlink(true)} />",
         "Double-booked: {plural(clash.nights, \"night\")}",
         "Resolve",
-        "Check-in",
-        "Checkout",
-        "{CHECK_IN_TIME}",
-        "{CHECKOUT_TIME}",
+        'checkIn={fullDay(stay.checkIn)}',
+        'checkOut={fullDay(stay.checkOut)}',
+        'nights={plural(nights, "night")}',
+        "CHECK_IN_TIME",
+        "CHECKOUT_TIME",
         "{formatRwf(booking.totalRwf)}",
         "≈ {formatUsd(booking.total)}",
         "Paid through Airbnb",
@@ -236,7 +236,7 @@ test("side panel: compact layout; every label and action is still there", () => 
         assert.ok(panel.includes(text), text)
     }
     // Same actions and conditions
-    for (const code of ["onClick={() => onOpen(false)}", "onEdit={() => onOpen(true)}", "onClick={onResolve}", "onClick={() => setAskUnlink(true)}", "onClick={onRecord}", "<BookingButtons", "{canResolve && (", 'stay.kind === "closed" && !pastBookingWindow(stay, today)']) {
+    for (const code of ["onClick={() => onOpen(false)}", "onEdit={() => onOpen(true)}", "onClick={onResolve}", "onUnlink={() => setAskUnlink(true)}", "onClick={onRecord}", "<BookingButtons", "{canResolve && (", 'stay.kind === "closed" && !pastBookingWindow(stay, today)']) {
         assert.ok(panel.includes(code), code)
     }
 })
@@ -270,8 +270,8 @@ test("Coming up: a website stay's line names the guest without the repeated \"Bo
 test("Unlink opens a pop-up first; only its Unlink button takes the link away", () => {
     const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
     const panel = page.slice(page.indexOf("function StayPanel("))
-    // The link beside "Merged with an Airbnb reservation" only opens the pop-up
-    assert.ok(panel.includes('<button type="button" onClick={() => setAskUnlink(true)} className="min-h-8 font-semibold text-foreground underline underline-offset-4">'))
+    // Unlink under the dates card only opens the pop-up (its button: tests/stay-summary.test.cjs)
+    assert.ok(panel.includes("{stay.linkedEvent && <AirbnbLinkedRow onUnlink={() => setAskUnlink(true)} />}"))
     assert.ok(!panel.includes("onClick={() => onUnlink("), "nothing unlinks on the first tap")
     // onUnlink is called once, from the pop-up's confirm, and the pop-up closes after the server answers, even if it failed
     assert.equal(panel.split("onUnlink(stay.house, stay.id)").length - 1, 1)

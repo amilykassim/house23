@@ -46,6 +46,7 @@ import { PullIndicator, usePullToRefresh } from "@/components/pull-to-refresh"
 import { cancelBookingSilently, isLinked, postDetails, postDismiss, postMerge, postUnlink, readAirbnbLinks, type DetailsRequest, type HouseLinks, type MergeRequest } from "@/lib/airbnb-merge"
 import { initialDraft } from "@/lib/airbnb-guest"
 import { AirbnbGuestForm } from "@/components/airbnb-guest-form"
+import { AirbnbLinkedRow, StayBadges, StayDatesCard } from "@/components/stay-summary"
 
 const BOTH = "both"
 const HOUSES = houses.map((h) => h.slug)
@@ -941,8 +942,9 @@ function StayPanel({
     }
     const nights = daysBetween(stay.checkIn, stay.checkOut)
     const until = daysBetween(today, stay.checkIn)
+    const now = stay.checkIn <= today && stay.checkOut > today
     const headline =
-        stay.checkIn <= today && stay.checkOut > today
+        now
             ? stay.kind === "closed"
                 ? "Closed now"
                 : "Currently hosting"
@@ -973,20 +975,18 @@ function StayPanel({
               ? { text: "Not available on Airbnb", bg: "#F2F2F2", fg: "#484848" }
               : stay.status === "pending"
                 ? { text: "Pending · doesn't block nights", bg: "#FEF3C7", fg: "#92400E" }
-                : { text: "Confirmed", bg: "#DBEAFE", fg: "#1E40AF" }
+                : { text: "Confirmed", bg: "#F2F2F2", fg: "#484848" }
     const other = clash ? (clash.first.id === stay.id ? clash.second : clash.first) : null
     // A booking's name opens its full receipt (email, request, MoMo, price breakdown)
     const openable = stay.kind === "website" && !!booking && !editing
 
     return (
         <section aria-label="Selected stay" className={bare ? "pt-1 flex flex-col gap-3" : `${CARD} p-4 flex flex-col gap-3`}>
-            <div className="text-[13px] text-muted-foreground">
-                <span className="font-semibold text-foreground">{headline}</span> · Velstays · {houseName(stay.house)}
-            </div>
+            <div className="text-[11px] font-bold uppercase tracking-[0.08em] text-muted-foreground">{houseName(stay.house)}</div>
             {(() => {
                 const who = (
                     <>
-                        <span className="shrink-0 w-11 h-11 rounded-full text-white text-lg font-bold flex items-center justify-center" style={{ background: color }}>
+                        <span className="shrink-0 w-12 h-12 rounded-full text-white text-lg font-bold flex items-center justify-center" style={{ background: color }}>
                             {editing ? (
                                 typedLetter ? (
                                     <span key={typedLetter} className="m-pop">
@@ -1002,13 +1002,18 @@ function StayPanel({
                             )}
                         </span>
                         <div className="min-w-0 flex flex-col">
-                            <div className="text-[17px] font-bold tracking-[-0.01em] leading-tight text-foreground [overflow-wrap:anywhere]">
+                            <div className="text-[20px] font-bold tracking-[-0.01em] leading-tight text-foreground [overflow-wrap:anywhere]">
                                 {group}
                                 {openable && <ChevronRight aria-hidden="true" className="inline-block ml-1 -mt-0.5 h-4 w-4 align-middle text-[#8A8A8A]" strokeWidth={2.4} />}
                             </div>
-                            <div className="text-[13px] leading-snug text-muted-foreground">
-                                {dayLabel(stay.checkIn)} – {dayLabel(stay.checkOut)} · {plural(nights, "night")}
-                            </div>
+                            {/* The dates card makes way for the form while editing, so the dates come up here */}
+                            {editing ? (
+                                <div className="text-[13px] leading-snug text-muted-foreground">
+                                    {dayLabel(stay.checkIn)} – {dayLabel(stay.checkOut)} · {plural(nights, "night")}
+                                </div>
+                            ) : (
+                                <StayBadges headline={headline} now={now} status={status} />
+                            )}
                         </div>
                     </>
                 )
@@ -1024,22 +1029,6 @@ function StayPanel({
                     <div className="flex items-center gap-3">{who}</div>
                 )
             })()}
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold" style={{ background: status.bg, color: status.fg }}>
-                    {status.text}
-                </span>
-                {stay.linkedEvent && (
-                    <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                        <span className="flex items-center gap-1 font-semibold text-foreground">
-                            <Home aria-hidden="true" className="h-3 w-3" strokeWidth={2.6} />
-                            Merged with an Airbnb reservation
-                        </span>
-                        <button type="button" onClick={() => setAskUnlink(true)} className="min-h-8 font-semibold text-foreground underline underline-offset-4">
-                            Unlink
-                        </button>
-                    </span>
-                )}
-            </div>
             <ConfirmDialog
                 open={askUnlink && !!stay.linkedEvent}
                 onClose={() => setAskUnlink(false)}
@@ -1091,35 +1080,26 @@ function StayPanel({
                 />
             ) : (
                 <>
-                <div className="rounded-xl border border-[#EBEBEB] px-3 py-2.5 flex flex-col gap-2">
-                    <div className="flex justify-between gap-3 text-[13px]">
-                        <div>
-                            <div className="font-bold text-foreground">Check-in</div>
-                            <div className="text-muted-foreground">{fullDay(stay.checkIn)}</div>
-                            {stay.kind !== "closed" && <div className="text-muted-foreground">{CHECK_IN_TIME}</div>}
-                        </div>
-                        <div className="text-right">
-                            <div className="font-bold text-foreground">Checkout</div>
-                            <div className="text-muted-foreground">{fullDay(stay.checkOut)}</div>
-                            {stay.kind !== "closed" && <div className="text-muted-foreground">{CHECKOUT_TIME}</div>}
-                        </div>
-                    </div>
-                    {stay.kind !== "closed" && (
-                        <div className="border-t border-[#EBEBEB] pt-2 flex justify-between items-baseline gap-3">
-                            <span className="text-[13px] text-muted-foreground">Total</span>
-                            {booking ? (
-                                <span className="text-right">
-                                    <span className="text-[15px] font-bold text-foreground">{formatRwf(booking.totalRwf)}</span>
-                                    <span className="ml-1.5 text-xs text-muted-foreground">≈ {formatUsd(booking.total)}</span>
-                                </span>
-                            ) : stay.kind === "reserved" ? (
-                                <span className="text-[13px] font-semibold text-foreground">Paid through Airbnb</span>
-                            ) : (
-                                <span className="text-[13px] text-muted-foreground">Loading…</span>
-                            )}
-                        </div>
-                    )}
-                </div>
+                <StayDatesCard
+                    checkIn={fullDay(stay.checkIn)}
+                    checkOut={fullDay(stay.checkOut)}
+                    checkInTime={stay.kind !== "closed" ? CHECK_IN_TIME : undefined}
+                    checkOutTime={stay.kind !== "closed" ? CHECKOUT_TIME : undefined}
+                    nights={plural(nights, "night")}
+                    total={
+                        stay.kind === "closed" ? undefined : booking ? (
+                            <span className="text-right">
+                                <span className="text-[17px] font-bold tracking-[-0.01em] text-foreground">{formatRwf(booking.totalRwf)}</span>
+                                <span className="ml-1.5 text-xs text-muted-foreground">≈ {formatUsd(booking.total)}</span>
+                            </span>
+                        ) : stay.kind === "reserved" ? (
+                            <span className="text-[13px] font-semibold text-foreground">Paid through Airbnb</span>
+                        ) : (
+                            <span className="text-[13px] text-muted-foreground">Loading…</span>
+                        )
+                    }
+                />
+                {stay.linkedEvent && <AirbnbLinkedRow onUnlink={() => setAskUnlink(true)} />}
                 {booking?.note && (
                     <div className="rounded-xl bg-[#F7F7F7] px-3 py-2 flex flex-col">
                         <span className="text-xs font-semibold text-muted-foreground">Note</span>
