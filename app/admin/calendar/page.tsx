@@ -474,9 +474,8 @@ export default function AdminCalendarPage() {
         {/* zoom scales the whole page down a notch on every screen size */}
         {/* The page starts below the floating house switch, so at rest it covers nothing */}
         <div className="[zoom:0.88] px-4 pt-[80px] pb-14 max-w-[1360px] mx-auto flex flex-col gap-6">
-            <h1 {...rise(0)} className="m-rise text-[28px] sm:text-[34px] leading-tight font-bold tracking-[-0.02em] text-foreground">
-                Calendar
-            </h1>
+            {/* No visible title, to keep the page quiet; screen readers still hear one */}
+            <h1 className="sr-only">Calendar</h1>
 
             {/* The house switch: always floating under the top bar */}
             <div className="fixed z-40 top-[84px] left-0 right-0 flex justify-center px-4 pointer-events-none">

@@ -277,6 +277,9 @@ test("one house switch, always floating under the top bar, on every screen; the 
 test("less noise: no page description, no Coming up description; month arrows held to the right", () => {
     const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
     assert.ok(!page.includes("Website bookings, Airbnb reservations and blocked nights in one place"))
+    // No visible "Calendar" title; a heading stays for screen readers
+    assert.ok(page.includes('<h1 className="sr-only">Calendar</h1>'))
+    assert.equal(page.split("<h1").length - 1, 1)
     assert.ok(!page.includes("From today on · stays, Airbnb reservations and nights you blocked"))
     // Coming up: just its title, no "N stays · N blocked stretches" count
     assert.ok(!page.includes("blocked stretch"))
