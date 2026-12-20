@@ -10,6 +10,7 @@ import { forgetBookings, loadBookings } from "@/lib/admin-data"
 import { formatRwf, formatUsd } from "@/lib/currency"
 import { CHECK_IN_TIME, CHECKOUT_TIME } from "@/lib/stay-times"
 import {
+    addDays,
     assignLanes,
     bookedNights,
     buildStays,
@@ -47,6 +48,8 @@ import { cancelBookingSilently, isLinked, postDetails, postDismiss, postMerge, p
 import { initialDraft } from "@/lib/airbnb-guest"
 import { AirbnbGuestForm } from "@/components/airbnb-guest-form"
 import { AirbnbLinkedRow, StayBadges, StayDatesCard } from "@/components/stay-summary"
+import { feedSilence, openOnAirbnb } from "@/lib/airbnb-open-nights"
+import { FeedSilenceBanner, OpenNightsBanner, OpenOnAirbnbCard, nightsText } from "@/components/open-on-airbnb"
 
 const BOTH = "both"
 const HOUSES = houses.map((h) => h.slug)
@@ -74,7 +77,8 @@ interface NewBooking {
 }
 interface HouseData {
     blocked: string[]
-    airbnb: { dates: string[]; events: AirbnbEvent[] } | null
+    /** linked: false when the house has no Airbnb link */
+    airbnb: { dates: string[]; events: AirbnbEvent[]; linked?: false } | null
     reads: FeedRead[] | null
 }
 const EMPTY_HOUSE: HouseData = { blocked: [], airbnb: null, reads: null }
@@ -246,6 +250,20 @@ export default function AdminCalendarPage() {
 
     const selected = stays.find((s) => s.id === selectedId) ?? defaultStay(stays, todayKey)
     const upcomingClashes = clashes.filter((c) => c.to > todayKey || c.from.slice(0, 7) === month)
+    // Confirmed bookings with nights from today on that Airbnb's link doesn't show as taken:
+    // Airbnb never lists the nights it closed because of our link, so only nights closed there
+    // by hand (or an Airbnb reservation) prove a night is closed. Unknown (no read, no link): none.
+    const openNights = useMemo(() => {
+        const out = new Map<string, string[]>()
+        for (const s of allStays) {
+            if (s.kind !== "website") continue
+            const open = openOnAirbnb(s, data[s.house]?.airbnb, todayKey)
+            if (open.length > 0) out.set(s.id, open)
+        }
+        return out
+    }, [allStays, data, todayKey])
+    // Airbnb gone quiet on a house's calendar link (it reads it about every hour)
+    const silence = useMemo(() => (both ? null : feedSilence(data[view]?.reads, Date.now())), [both, data, view])
 
     const handByHouse = (h: string, day: string) => blockedSet[h].has(day) && !heldByBooking[h].has(day)
     // The nights the count calls taken, per house; the grid crosses out the same ones
@@ -429,6 +447,20 @@ export default function AdminCalendarPage() {
     const mergeBooking = mergeOpen ? bookings.find((b) => b.id === mergeOpen.booking.id) ?? null : null
     const closedOpen = resolving?.kind === "closed" ? stays.find((s) => s.id === resolving.stayId && attention.has(s.id)) ?? null : null
 
+    // "I closed it · Check again": read the house's Airbnb link afresh and say what it shows
+    const recheckAirbnb = async (stay: CalendarStay) => {
+        try {
+            const fresh = await readAirbnb(fetch, stay.house)
+            setHouse(stay.house, { airbnb: fresh })
+            setLastSynced(new Date())
+            const still = openOnAirbnb(stay, fresh, todayKey)
+            if (still.length === 0) toast.success("Closed on Airbnb", { description: "Every night of this booking now shows as taken on Airbnb." })
+            else toast("Still open on Airbnb", { description: `${nightsText(still)}. Airbnb can take a few minutes to update; try again shortly.` })
+        } catch {
+            toast.error("Couldn't read Airbnb", { description: "Nothing was changed. Try again." })
+        }
+    }
+
     const copy = (house: string) => {
         navigator.clipboard.writeText(exportUrl(origin, house))
         setCopied(house)
@@ -461,6 +493,8 @@ export default function AdminCalendarPage() {
             onUnlink={unlink}
             onRecord={() => selected && openNewBooking(selected.house, selected.checkIn, selected.checkOut)}
             onSaveDetails={saveDetails}
+            openNights={selected ? openNights.get(selected.id) ?? [] : []}
+            onRecheck={() => (selected ? recheckAirbnb(selected) : Promise.resolve())}
             actions={actions}
             bare={bare}
         />
@@ -535,6 +569,22 @@ export default function AdminCalendarPage() {
                                 </button>
                             )
                         })}
+
+                        {!loading && silence && <FeedSilenceBanner silence={silence} />}
+
+                        {stays
+                            .filter((s) => openNights.has(s.id))
+                            .map((s) => (
+                                <OpenNightsBanner
+                                    key={`open:${s.id}`}
+                                    who={`${nameOf(s)}'s booking`}
+                                    open={openNights.get(s.id) ?? []}
+                                    onReview={() => {
+                                        showStay(s)
+                                        if (narrow) setSheetOpen(true)
+                                    }}
+                                />
+                            ))}
 
                         {loading ? (
                             <div className="grid grid-cols-7 gap-1.5" aria-label="Loading the calendar">
@@ -758,6 +808,9 @@ export default function AdminCalendarPage() {
     )
 }
 
+// A stay's nights from today on, as the Open on Airbnb card lists them
+const stayNightsFrom = (s: CalendarStay, today: string) => Array.from({ length: Math.max(0, daysBetween(s.checkIn, s.checkOut)) }, (_, i) => addDays(s.checkIn, i)).filter((n) => n >= today)
+
 const nameOf = (s: CalendarStay) => (s.kind === "website" ? s.guestName ?? "a guest" : s.kind === "reserved" ? "an Airbnb guest" : "Airbnb")
 
 function ComingUp({
@@ -897,6 +950,8 @@ function StayPanel({
     onUnlink,
     onRecord,
     onSaveDetails,
+    openNights,
+    onRecheck,
     actions,
     bare = false,
 }: {
@@ -915,6 +970,10 @@ function StayPanel({
     onRecord: () => void
     /** Records or changes the guest of an Airbnb stay; rejects with the reason */
     onSaveDetails: (body: DetailsRequest) => Promise<void>
+    /** This booking's nights from today on that Airbnb doesn't show as taken (none for other stays) */
+    openNights: string[]
+    /** Reads Airbnb again for this stay's house; settles when done */
+    onRecheck: () => Promise<void>
     /** The booking's Accept, Edit, Reject, Cancel and Delete, as in its receipt */
     actions: BookingActions
     /** Without its own card, inside the phone sheet */
@@ -1061,6 +1120,16 @@ function StayPanel({
                         </button>
                     )}
                 </div>
+            )}
+            {!editing && stay.kind === "website" && openNights.length > 0 && (
+                <OpenOnAirbnbCard
+                    key={stay.id}
+                    nights={stayNightsFrom(stay, today)}
+                    open={openNights}
+                    onChangeDates={() => onOpen(true)}
+                    onRecheck={onRecheck}
+                    large={bare}
+                />
             )}
             {editing ? (
                 <AirbnbGuestForm

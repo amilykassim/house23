@@ -23,9 +23,11 @@ export async function GET(request: NextRequest) {
         const result = await fetchAirbnbAvailability(house)
 
         if (!result) {
+            // linked: false tells the Calendar nothing is known, not that every night is open
             return NextResponse.json({
                 dates: [],
                 events: [],
+                linked: false,
                 message: "No Airbnb iCal URL configured for this house",
             })
         }

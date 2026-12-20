@@ -32,12 +32,19 @@ export async function readBlockedDates(fetcher: Fetch, house: string): Promise<s
     return Array.isArray(data.dates) ? data.dates : []
 }
 
-/** A house's Airbnb calendar: the nights it takes and its events. Rejects when Airbnb can't be read. */
-export async function readAirbnb(fetcher: Fetch, house: string): Promise<{ dates: string[]; events: AirbnbEvent[] }> {
+/**
+ * A house's Airbnb calendar: the nights it takes and its events. Rejects when Airbnb can't be read.
+ * `linked: false` only when the house has no Airbnb link (nothing is known about Airbnb then).
+ */
+export async function readAirbnb(fetcher: Fetch, house: string): Promise<{ dates: string[]; events: AirbnbEvent[]; linked?: false }> {
     const res = await fetcher(`/api/airbnb-sync?house=${encodeURIComponent(house)}`)
     if (!res.ok) throw new Error(`Airbnb: ${res.status}`)
     const data = await res.json()
-    return { dates: Array.isArray(data.dates) ? data.dates : [], events: Array.isArray(data.events) ? data.events : [] }
+    return {
+        dates: Array.isArray(data.dates) ? data.dates : [],
+        events: Array.isArray(data.events) ? data.events : [],
+        ...(data.linked === false ? { linked: false as const } : {}),
+    }
 }
 
 /** The last downloads of a house's export link. Null when they can't be read. */
