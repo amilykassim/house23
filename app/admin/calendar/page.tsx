@@ -1027,7 +1027,7 @@ function StayPanel({
                         {canResolve ? "Usually it's the same guest: merge them into one booking." : "Open the booking to change its dates, or reject it."}
                     </span>
                     {canResolve && (
-                        <button type="button" onClick={onResolve} className="self-start min-h-9 mt-0.5 px-3.5 rounded-full bg-[#A1261A] text-white text-[13px] font-bold hover:bg-[#8E2016]">
+                        <button type="button" onClick={onResolve} className="self-start min-h-9 mt-0.5 px-3.5 rounded-full bg-foreground text-background text-[13px] font-bold hover:bg-foreground/85">
                             Resolve
                         </button>
                     )}

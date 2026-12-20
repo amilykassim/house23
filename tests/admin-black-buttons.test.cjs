@@ -1,6 +1,6 @@
 // Main buttons in the back office are black (the foreground colour), never
-// the site's pink accent. Red stays only for warnings: the Calendar's
-// "Resolve" inside the red double-booking box.
+// the site's pink accent, nor red: the Calendar's "Resolve" inside the red
+// double-booking box is black too (the box itself stays red).
 const { test } = require("node:test")
 const assert = require("node:assert/strict")
 const fs = require("fs")
@@ -47,6 +47,10 @@ test("each button that was the accent colour is black, by its label", () => {
     assert.ok(near("app/admin/calendar/page.tsx", "Edit details").includes(black), "Edit details")
 })
 
-test("the double-booking warning keeps its red Resolve button", () => {
-    assert.ok(/onClick=\{onResolve\} className="[^"]*bg-\[#A1261A\] text-white/.test(read("app/admin/calendar/page.tsx")))
+test("Resolve, in the double-booking warning, is black; the warning box stays red", () => {
+    const page = read("app/admin/calendar/page.tsx")
+    assert.ok(/onClick=\{onResolve\} className="[^"]*bg-foreground text-background[^"]*hover:bg-foreground\/85"/.test(page))
+    assert.ok(!page.includes("bg-[#A1261A]"), "no red button left")
+    assert.ok(page.includes('border border-[#F3C4BE] bg-[#FFF0EE]'), "the warning box keeps its red")
+    assert.ok(page.includes("Double-booked: {plural(clash.nights"))
 })
