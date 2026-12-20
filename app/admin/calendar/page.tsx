@@ -30,7 +30,7 @@ import {
     type CalendarStay,
     type ComingUpRow,
 } from "@/lib/calendar-grid"
-import { exportUrl, postAirbnbChecked, readAirbnb, readAirbnbChecked, readBlockedDates, readFeedReads, unblockWithUndo, type FeedRead } from "@/lib/calendar-actions"
+import { exportUrl, readAirbnb, readBlockedDates, readFeedReads, unblockWithUndo, type FeedRead } from "@/lib/calendar-actions"
 import { SegmentedControl } from "@/components/segmented-control"
 import { Collapse, Skeleton, rise, undoable } from "@/components/admin-motion"
 import { AdminSheet, useNarrow } from "@/components/admin-sheet"
@@ -47,8 +47,8 @@ import { cancelBookingSilently, isLinked, postDetails, postDismiss, postMerge, p
 import { initialDraft } from "@/lib/airbnb-guest"
 import { AirbnbGuestForm } from "@/components/airbnb-guest-form"
 import { AirbnbLinkedRow, StayBadges, StayDatesCard } from "@/components/stay-summary"
-import { feedSilence, needsAirbnbCheck, upcomingNightsOf } from "@/lib/airbnb-open-nights"
-import { CheckBanner, CheckOnAirbnbCard, FeedSilenceBanner } from "@/components/open-on-airbnb"
+import { feedSilence } from "@/lib/airbnb-feed-health"
+import { FeedSilenceBanner, SyncOnAirbnb } from "@/components/airbnb-sync"
 
 const BOTH = "both"
 const HOUSES = houses.map((h) => h.slug)
@@ -109,8 +109,6 @@ export default function AdminCalendarPage() {
     const [origin, setOrigin] = useState("")
     // Airbnb reservations merged with a booking, and "Not available" nights left open, per house
     const [links, setLinks] = useState<Record<string, HouseLinks>>({})
-    // "Checked on Airbnb" ticks per house (booking id to the dates ticked); null until read, and then nothing asks
-    const [checked, setChecked] = useState<Record<string, Record<string, string>> | null>(null)
     // The card open on an Airbnb stay that needs a decision
     const [resolving, setResolving] = useState<{ kind: "merge"; bookingId: string; eventId: string } | { kind: "closed"; stayId: string } | null>(null)
 
@@ -147,13 +145,6 @@ export default function AdminCalendarPage() {
         } catch {}
     }, [])
 
-    // A failed read keeps what was shown; with nothing read yet, no booking asks to be checked
-    const loadChecked = useCallback(async () => {
-        try {
-            setChecked(await readAirbnbChecked(fetch))
-        } catch {}
-    }, [])
-
     // Opened from a link (an old Add booking bookmark, or Bookings' "Add a booking"):
     // the New booking form opens, with the house and dates when the link has them
     useEffect(() => {
@@ -173,8 +164,8 @@ export default function AdminCalendarPage() {
     useEffect(() => {
         setOrigin(window.location.origin)
         loadBookings<Booking>().then(setBookings).catch(() => {})
-        Promise.all([loadBlocked(), loadAirbnb(), loadReads(), loadLinks(), loadChecked()]).finally(() => setLoading(false))
-    }, [loadBlocked, loadAirbnb, loadReads, loadLinks, loadChecked])
+        Promise.all([loadBlocked(), loadAirbnb(), loadReads(), loadLinks()]).finally(() => setLoading(false))
+    }, [loadBlocked, loadAirbnb, loadReads, loadLinks])
 
     // No background refresh here: an open admin tab would keep the database
     // awake. "Sync now" re-reads blocked dates and Airbnb on demand.
@@ -182,7 +173,7 @@ export default function AdminCalendarPage() {
         setSyncing(true)
         setMessage(null)
         try {
-            await Promise.all([loadBlocked(), loadAirbnb(), loadReads(), loadLinks(), loadChecked()])
+            await Promise.all([loadBlocked(), loadAirbnb(), loadReads(), loadLinks()])
             setMessage({ type: "success", text: "Airbnb calendar synced successfully" })
         } catch {
             setMessage({ type: "error", text: "Failed to sync with Airbnb" })
@@ -218,7 +209,6 @@ export default function AdminCalendarPage() {
             loadAirbnb(),
             loadReads(),
             loadLinks(),
-            loadChecked(),
         ])
     })
 
@@ -259,17 +249,6 @@ export default function AdminCalendarPage() {
 
     const selected = stays.find((s) => s.id === selectedId) ?? defaultStay(stays, todayKey)
     const upcomingClashes = clashes.filter((c) => c.to > todayKey || c.from.slice(0, 7) === month)
-    // Confirmed bookings with nights from today on that wait for the host's "Checked on Airbnb" tick.
-    // Airbnb's link never lists the nights it closed because of ours, so the website can't see them:
-    // nights it does show (Airbnb reservations, nights closed there by hand) need no tick.
-    const toCheck = useMemo(() => {
-        const out = new Set<string>()
-        if (!checked) return out
-        for (const s of allStays) {
-            if (s.kind === "website" && needsAirbnbCheck(s, data[s.house]?.airbnb, checked[s.house] ?? {}, todayKey)) out.add(s.id)
-        }
-        return out
-    }, [allStays, data, checked, todayKey])
     // Airbnb gone quiet on a house's calendar link (it reads it about every hour)
     const silence = useMemo(() => (both ? null : feedSilence(data[view]?.reads, Date.now())), [both, data, view])
 
@@ -455,27 +434,6 @@ export default function AdminCalendarPage() {
     const mergeBooking = mergeOpen ? bookings.find((b) => b.id === mergeOpen.booking.id) ?? null : null
     const closedOpen = resolving?.kind === "closed" ? stays.find((s) => s.id === resolving.stayId && attention.has(s.id)) ?? null : null
 
-    // "Yes, it's closed": tick the booking as checked on Airbnb for its dates, with Undo
-    const tickChecked = async (stay: CalendarStay) => {
-        try {
-            const res = await postAirbnbChecked(fetch, stay.id, true)
-            setChecked((prev) => ({ ...(prev ?? {}), [res.house]: res.checked }))
-            toast.success("Checked on Airbnb", {
-                description: "If the dates change, it asks again.",
-                action: {
-                    label: "Undo",
-                    onClick: () =>
-                        postAirbnbChecked(fetch, stay.id, false).then(
-                            (r) => setChecked((prev) => ({ ...(prev ?? {}), [r.house]: r.checked })),
-                            () => toast.error("Couldn't undo", { description: "Try again." })
-                        ),
-                },
-            })
-        } catch {
-            toast.error("Couldn't save the tick", { description: "Nothing was changed. Try again." })
-        }
-    }
-
     const copy = (house: string) => {
         navigator.clipboard.writeText(exportUrl(origin, house))
         setCopied(house)
@@ -508,8 +466,6 @@ export default function AdminCalendarPage() {
             onUnlink={unlink}
             onRecord={() => selected && openNewBooking(selected.house, selected.checkIn, selected.checkOut)}
             onSaveDetails={saveDetails}
-            needsCheck={!!selected && toCheck.has(selected.id)}
-            onTick={() => (selected ? tickChecked(selected) : Promise.resolve())}
             actions={actions}
             bare={bare}
         />
@@ -587,22 +543,6 @@ export default function AdminCalendarPage() {
 
                         {!loading && silence && <FeedSilenceBanner silence={silence} />}
 
-                        {(() => {
-                            const waiting = stays.filter((s) => toCheck.has(s.id))
-                            if (loading || waiting.length === 0) return null
-                            const first = waiting[0]
-                            return (
-                                <CheckBanner
-                                    count={waiting.length}
-                                    first={upcomingNightsOf(first, todayKey)}
-                                    onReview={() => {
-                                        showStay(first)
-                                        if (narrow) setSheetOpen(true)
-                                    }}
-                                />
-                            )
-                        })()}
-
                         {loading ? (
                             <div className="grid grid-cols-7 gap-1.5" aria-label="Loading the calendar">
                                 {Array.from({ length: 35 }, (_, i) => (
@@ -674,6 +614,8 @@ export default function AdminCalendarPage() {
                                 {syncing ? "Syncing..." : "Sync now"}
                             </button>
                         </div>
+                        {/* Airbnb re-reads our calendar about every 3 hours; this has it do so now */}
+                        <SyncOnAirbnb />
                     </section>
                 </div>
             </div>
@@ -964,8 +906,6 @@ function StayPanel({
     onUnlink,
     onRecord,
     onSaveDetails,
-    needsCheck,
-    onTick,
     actions,
     bare = false,
 }: {
@@ -984,10 +924,6 @@ function StayPanel({
     onRecord: () => void
     /** Records or changes the guest of an Airbnb stay; rejects with the reason */
     onSaveDetails: (body: DetailsRequest) => Promise<void>
-    /** This booking waits for its "Checked on Airbnb" tick */
-    needsCheck: boolean
-    /** Saves the tick; settles when done */
-    onTick: () => Promise<void>
     /** The booking's Accept, Edit, Reject, Cancel and Delete, as in its receipt */
     actions: BookingActions
     /** Without its own card, inside the phone sheet */
@@ -1134,9 +1070,6 @@ function StayPanel({
                         </button>
                     )}
                 </div>
-            )}
-            {!editing && stay.kind === "website" && needsCheck && (
-                <CheckOnAirbnbCard key={stay.id} nights={upcomingNightsOf(stay, today)} onTick={onTick} onChangeDates={() => onOpen(true)} large={bare} />
             )}
             {editing ? (
                 <AirbnbGuestForm

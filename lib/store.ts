@@ -375,7 +375,7 @@ export async function setStipendMonth(month: string, amountRwf: number | null, t
 
 // ── Per-house settings ────────────────────────────────────────
 
-export type HouseSettingKey = "prices" | "photo-order" | "photo-categories" | "calendar-config" | "feed-reads" | "airbnb-links" | "airbnb-checked"
+export type HouseSettingKey = "prices" | "photo-order" | "photo-categories" | "calendar-config" | "feed-reads" | "airbnb-links"
 
 /** One setting for every house that has it: { "house-23": value, ... } */
 export async function getHouseSettings<T>(key: HouseSettingKey, tx: Db = db): Promise<Record<string, T>> {
