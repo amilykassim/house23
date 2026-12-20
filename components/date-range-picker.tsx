@@ -258,3 +258,75 @@ export function DateRangePicker({
         </div>
     )
 }
+
+/**
+ * The days of `month` while picking a range: a check-out may fall on a taken
+ * date as long as every night before it is free (as in DateRangePicker).
+ */
+export function rangeCells(
+    month: Date,
+    unavailable: Set<string> | undefined,
+    picking: "start" | "end",
+    start: string | null
+): (CalendarCell | null)[] {
+    const rangeIsTaken = (from: string, to: string) => {
+        if (!unavailable) return false
+        const nights = differenceInCalendarDays(parseISO(to), parseISO(from))
+        for (let i = 0; i < nights; i++) {
+            if (unavailable.has(dayKey(addDays(parseISO(from), i)))) return true
+        }
+        return false
+    }
+    return monthCells(month, (key) => {
+        const taken = !!unavailable?.has(key)
+        const asEnd = picking === "end" && !!start && key > start
+        const disabled = asEnd ? rangeIsTaken(start, key) : taken
+        return { disabled, struck: taken && disabled }
+    })
+}
+
+/**
+ * The back office's one-month calendar on its own, already open: picks the
+ * check-in, then the check-out, then calls onDone. Picking a check-in clears
+ * the check-out.
+ */
+export function RangeCalendar({
+    start,
+    end,
+    onChange,
+    onDone,
+    unavailable,
+}: {
+    start: string | null
+    end: string | null
+    onChange: (start: string | null, end: string | null) => void
+    onDone: () => void
+    unavailable?: Set<string>
+}) {
+    const [picking, setPicking] = useState<"start" | "end">("start")
+    const [month, setMonth] = useState(() => startOfMonth(start ? parseISO(start) : new Date()))
+    const cells = useMemo(() => rangeCells(month, unavailable, picking, start), [month, unavailable, picking, start])
+    const pickDay = (key: string) => {
+        if (picking === "start" || !start || key <= start) {
+            onChange(key, null)
+            setPicking("end")
+            return
+        }
+        onChange(start, key)
+        setPicking("start")
+        onDone()
+    }
+    return (
+        <CalendarPanel
+            prompt={picking === "end" && start ? "Pick the check-out" : "Pick the check-in"}
+            onClose={onDone}
+            month={month}
+            onMonthChange={setMonth}
+            cells={cells}
+            start={start}
+            end={end}
+            onPick={pickDay}
+            footnote={unavailable ? "Crossed-out dates are already taken." : undefined}
+        />
+    )
+}

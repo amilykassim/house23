@@ -27,6 +27,8 @@ export interface Booking {
     checkIn: string
     checkOut: string
     nights: number
+    /** Nights of the stay given for free; counted in `nights` */
+    freeNights?: number
     guests: number
     pricePerNight: number
     cleaningFee: number
@@ -87,6 +89,8 @@ export function useBookingActions(
     // Nights the booking being moved cannot take, crossed out in the calendar
     const [takenForMove, setTakenForMove] = useState<{ id: string; nights: Set<string> } | null>(null)
     const [savingDates, setSavingDates] = useState(false)
+    // The Calendar's Edit booking, saving
+    const [savingEdit, setSavingEdit] = useState(false)
 
     const handleStatusChange = async (id: string, newStatus: Booking["status"], rejectionReason?: RejectionReason) => {
         setUpdatingStatus(id)
@@ -249,6 +253,46 @@ export function useBookingActions(
         }
     }
 
+    // The Calendar's Edit booking: the guest's details and note, with the stay
+    // (dates, total, guests) only when it changed. One request; the server saves
+    // all of it or none. No email is sent. Resolves true once saved.
+    const saveEdit = async (booking: Booking, edit: BookingEdit): Promise<boolean> => {
+        setSavingEdit(true)
+        try {
+            const res = await fetch("/api/bookings", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    id: booking.id,
+                    guestName: edit.guestName,
+                    guestPhone: edit.guestPhone,
+                    guestEmail: edit.guestEmail,
+                    note: edit.note,
+                    ...(edit.stay ?? {}),
+                }),
+            })
+            const data = await res.json().catch(() => ({}))
+            if (!res.ok || !data.booking) {
+                const taken: string[] = Array.isArray(data.unavailableDates) ? data.unavailableDates : []
+                toast.error(data.error || "Couldn't save the changes", {
+                    description: taken.length > 0 ? `Taken: ${taken.map((d) => format(parseISO(d), "MMM d")).join(", ")}` : "Nothing was changed. Try again.",
+                })
+                return false
+            }
+            forgetBookings()
+            if (edit.stay) options.onChanged?.(booking.id)
+            setBookings((prev) => prev.map((b) => (b.id === booking.id ? { ...b, ...data.booking } : b)))
+            setEditingDates(null)
+            toast.success("Booking updated")
+            return true
+        } catch {
+            toast.error("Couldn't save the changes", { description: "Nothing was changed. Try again." })
+            return false
+        } finally {
+            setSavingEdit(false)
+        }
+    }
+
     const handleDelete = async (id: string) => {
         setDeletingBooking(id)
         try {
@@ -316,7 +360,18 @@ export function useBookingActions(
         handleDatesSave,
         handleDelete,
         saveNote,
+        savingEdit,
+        saveEdit,
     }
+}
+
+/** What the Calendar's Edit booking saves; `stay` only when the dates, total or guests changed. */
+export interface BookingEdit {
+    guestName: string
+    guestPhone: string
+    guestEmail: string
+    note: string
+    stay?: { checkIn: string; checkOut: string; totalRwf: number; guests: number }
 }
 
 export type BookingActions = ReturnType<typeof useBookingActions>

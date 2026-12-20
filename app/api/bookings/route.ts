@@ -8,14 +8,17 @@ import {
     blockDates,
     deleteBooking,
     deleteGuideAccessOfBooking,
+    findGuideAccess,
     getBlockedDates,
     getBookingForUpdate,
     insertBooking,
     listBookings,
+    setBookingContact,
     setBookingGuest,
     setBookingNote,
     setBookingStatus,
     setBookingStay,
+    setGuideAccessLabel,
     unblockDates,
 } from "@/lib/store"
 import { USD_TO_RWF } from "@/lib/currency"
@@ -278,6 +281,75 @@ export async function POST(request: NextRequest) {
 }
 
 const MAX_GUESTS = 20
+const NAME_MAX = 120
+const PHONE_MAX = 40
+const EMAIL_MAX = 200
+
+type Outcome = { status: number; json: Record<string, unknown> }
+
+/** A new amount paid and head count from a request; each undefined when not given. */
+function readStayAmounts(body: Record<string, unknown>): { error: string } | { newRwf?: number; newGuests?: number } {
+    const newRwf = body.totalRwf === undefined ? undefined : Number(body.totalRwf)
+    if (newRwf !== undefined && !(Number.isFinite(newRwf) && newRwf > 0)) {
+        return { error: "The amount paid must be more than 0" }
+    }
+    // Guests, when given, is a new head count (the same limit as Add booking)
+    const newGuests = body.guests === undefined ? undefined : Number(body.guests)
+    if (newGuests !== undefined && !(Number.isInteger(newGuests) && newGuests >= 1 && newGuests <= MAX_GUESTS)) {
+        return { error: `Guests must be a whole number from 1 to ${MAX_GUESTS}` }
+    }
+    return { newRwf, newGuests }
+}
+
+/**
+ * Inside a transaction, with the booking locked: move it to checkIn..checkOut,
+ * and set a new amount and head count when different ones are given. A
+ * confirmed booking's blocks move with it. A refusal writes nothing.
+ */
+async function applyStayChange(
+    tx: Db,
+    booking: Booking,
+    change: { checkIn: string; checkOut: string; newRwf?: number; newGuests?: number },
+    today: string
+): Promise<{ ok: true; booking: Booking | null } | { ok: false; outcome: Outcome }> {
+    const { id } = booking
+    const { checkIn, checkOut, newRwf, newGuests } = change
+    const plan = planStayChange({
+        booking,
+        checkIn,
+        checkOut,
+        houseBookings: await listBookings({ house: booking.house }, tx),
+        blocked: await getBlockedDates(booking.house, tx),
+        today,
+    })
+    if (!plan.ok) {
+        const { ok, status, ...json } = plan
+        return { ok: false, outcome: { status, json } }
+    }
+
+    // The amount only changes when a different one is given
+    const amountChanged = newRwf !== undefined && Math.round(newRwf) !== Math.round(booking.totalRwf)
+    const updated = await setBookingStay(
+        id,
+        {
+            checkIn,
+            checkOut,
+            nights: plan.nights,
+            freeNights: plan.freeNights,
+            totalRwf: amountChanged ? Math.round(newRwf) : booking.totalRwf,
+            total: amountChanged ? Math.round((newRwf / USD_TO_RWF) * 100) / 100 : booking.total,
+        },
+        tx
+    )
+    if (plan.unblock.length > 0) await unblockDates(booking.house, plan.unblock, tx)
+    if (plan.block.length > 0) await blockDates(booking.house, plan.block, tx)
+    // The guest count only changes when a different one is given
+    if (updated && newGuests !== undefined && newGuests !== booking.guests) {
+        const withGuests = await setBookingGuest(id, { guestName: booking.guestName, guests: newGuests }, tx)
+        return { ok: true, booking: withGuests }
+    }
+    return { ok: true, booking: updated }
+}
 
 // Move a booking to other dates (admin only). Sent as PATCH with checkIn and
 // checkOut and no status; `totalRwf`, when given, sets a new amount paid,
@@ -292,58 +364,100 @@ async function changeBookingDates(request: NextRequest, body: Record<string, unk
     if (!id) {
         return NextResponse.json({ error: "Missing booking id" }, { status: 400 })
     }
-    const newRwf = body.totalRwf === undefined ? undefined : Number(body.totalRwf)
-    if (newRwf !== undefined && !(Number.isFinite(newRwf) && newRwf > 0)) {
-        return NextResponse.json({ error: "The amount paid must be more than 0" }, { status: 400 })
-    }
-    // Guests, when given, is a new head count (the same limit as Add booking)
-    const newGuests = body.guests === undefined ? undefined : Number(body.guests)
-    if (newGuests !== undefined && !(Number.isInteger(newGuests) && newGuests >= 1 && newGuests <= MAX_GUESTS)) {
-        return NextResponse.json({ error: `Guests must be a whole number from 1 to ${MAX_GUESTS}` }, { status: 400 })
+    const amounts = readStayAmounts(body)
+    if ("error" in amounts) {
+        return NextResponse.json({ error: amounts.error }, { status: 400 })
     }
     const checkIn = body.checkIn as string
     const checkOut = body.checkOut as string
     const [today] = todayAndTomorrow()
 
-    const result = await transaction(async (tx) => {
+    const result: Outcome = await transaction(async (tx) => {
+        const booking = await getBookingForUpdate(id, tx)
+        if (!booking) return { status: 404, json: { error: "Booking not found" } }
+        const done = await applyStayChange(tx, booking, { checkIn, checkOut, ...amounts }, today)
+        return done.ok ? { status: 200, json: { booking: done.booking } } : done.outcome
+    })
+
+    return NextResponse.json(result.json, { status: result.status })
+}
+
+// Edit a booking from the Calendar (admin only): sent as PATCH with no status
+// and any of guestName, guestPhone, guestEmail (each left out = kept). Also
+// takes note, and checkIn with checkOut (with totalRwf and guests, as when
+// moving a booking). All in one transaction: a refusal changes nothing.
+// A confirmed booking's House Guide code follows the phone, and its label the
+// name. No email is sent to the guest.
+async function editBooking(body: Record<string, unknown>) {
+    const bad = (error: string, status = 400) => NextResponse.json({ error }, { status })
+    const id = typeof body.id === "string" ? body.id : ""
+    if (!id) return bad("Missing booking id")
+
+    const text = (v: unknown) => (v === undefined ? undefined : typeof v === "string" ? v.trim() : null)
+    const guestName = text(body.guestName)
+    const guestPhone = text(body.guestPhone)
+    const guestEmail = text(body.guestEmail)
+    if (guestName === null || guestName === "") return bad("The guest's name can't be empty")
+    if (guestName !== undefined && guestName.length > NAME_MAX) return bad(`The guest's name can be at most ${NAME_MAX} characters`)
+    if (guestPhone === null || (guestPhone !== undefined && guestPhone.length > PHONE_MAX)) {
+        return bad(`The phone can be at most ${PHONE_MAX} characters`)
+    }
+    if (guestEmail === null || (guestEmail && (guestEmail.length > EMAIL_MAX || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guestEmail)))) {
+        return bad("That email doesn't look right")
+    }
+    const note = body.note === undefined ? undefined : cleanNote(body.note)
+    if (note === null) return bad(`The note can be at most ${NOTE_MAX} characters`)
+
+    // The stay changes only with both dates; the total and guests come with them
+    const moving = body.checkIn !== undefined || body.checkOut !== undefined
+    if (!moving && (body.totalRwf !== undefined || body.guests !== undefined)) {
+        return bad("Send the dates with the total or guests")
+    }
+    const amounts = moving ? readStayAmounts(body) : {}
+    if ("error" in amounts) return bad(amounts.error)
+    const [today] = todayAndTomorrow()
+
+    const result: Outcome = await transaction(async (tx) => {
         const booking = await getBookingForUpdate(id, tx)
         if (!booking) return { status: 404, json: { error: "Booking not found" } }
 
-        const plan = planStayChange({
-            booking,
-            checkIn,
-            checkOut,
-            houseBookings: await listBookings({ house: booking.house }, tx),
-            blocked: await getBlockedDates(booking.house, tx),
-            today,
-        })
-        if (!plan.ok) {
-            const { ok, status, ...json } = plan
-            return { status, json }
+        let saved: Booking | null = booking
+        if (moving) {
+            const done = await applyStayChange(
+                tx,
+                booking,
+                { checkIn: body.checkIn as string, checkOut: body.checkOut as string, ...amounts },
+                today
+            )
+            if (!done.ok) return done.outcome
+            saved = done.booking
         }
+        const contact = {
+            guestName: guestName ?? booking.guestName,
+            guestPhone: guestPhone ?? booking.guestPhone,
+            guestEmail: guestEmail ?? booking.guestEmail,
+        }
+        if (
+            contact.guestName !== booking.guestName ||
+            contact.guestPhone !== booking.guestPhone ||
+            contact.guestEmail !== booking.guestEmail
+        ) {
+            saved = await setBookingContact(id, contact, tx)
+        }
+        if (note !== undefined && note !== (booking.note ?? "")) saved = await setBookingNote(id, note, tx)
 
-        // The amount only changes when a different one is given
-        const amountChanged = newRwf !== undefined && Math.round(newRwf) !== Math.round(booking.totalRwf)
-        const updated = await setBookingStay(
-            id,
-            {
-                checkIn,
-                checkOut,
-                nights: plan.nights,
-                freeNights: plan.freeNights,
-                totalRwf: amountChanged ? Math.round(newRwf) : booking.totalRwf,
-                total: amountChanged ? Math.round((newRwf / USD_TO_RWF) * 100) / 100 : booking.total,
-            },
-            tx
-        )
-        if (plan.unblock.length > 0) await unblockDates(booking.house, plan.unblock, tx)
-        if (plan.block.length > 0) await blockDates(booking.house, plan.block, tx)
-        // The guest count only changes when a different one is given
-        if (updated && newGuests !== undefined && newGuests !== booking.guests) {
-            const withGuests = await setBookingGuest(id, { guestName: booking.guestName, guests: newGuests }, tx)
-            return { status: 200, json: { booking: withGuests } }
+        // A confirmed guest's House Guide code is the phone's last four digits
+        if (booking.status === "confirmed" && saved) {
+            if (extractLast4(contact.guestPhone) !== extractLast4(booking.guestPhone)) {
+                await removeGuideAccessForBooking(booking, tx)
+                await addGuideAccessForBooking(saved, tx)
+            } else if (contact.guestName !== booking.guestName) {
+                const code = extractLast4(booking.guestPhone)
+                const entry = code.length === 4 ? await findGuideAccess(code, tx) : null
+                if (entry && entry.bookingId === id) await setGuideAccessLabel(code, contact.guestName, tx)
+            }
         }
-        return { status: 200, json: { booking: updated } }
+        return { status: 200, json: { booking: saved } }
     })
 
     return NextResponse.json(result.json, { status: result.status })
@@ -373,6 +487,14 @@ export async function PATCH(request: NextRequest) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
     const body = await request.json()
+    // The Calendar's Edit booking sends the guest's details (with anything else it changes)
+    if (
+        body &&
+        body.status === undefined &&
+        (body.guestName !== undefined || body.guestPhone !== undefined || body.guestEmail !== undefined)
+    ) {
+        return editBooking(body)
+    }
     if (body && body.status === undefined && (body.checkIn !== undefined || body.checkOut !== undefined)) {
         return changeBookingDates(request, body)
     }

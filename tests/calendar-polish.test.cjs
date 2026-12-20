@@ -195,8 +195,9 @@ test("calendar page: pull to refresh reads bookings afresh and every calendar; b
     assert.ok(/usePullToRefresh\(\(\) => \{\s*forgetBookings\(\)/.test(page))
     for (const load of ["loadBookings<Booking>().then(setBookings", "loadBlocked(),", "loadAirbnb(),", "loadReads(),", "loadLinks(),"]) assert.ok(page.includes(load), load)
     assert.ok(page.includes("<PullIndicator pull={pull} refreshing={refreshing} />"))
-    assert.ok(page.includes('width="max-w-[480px]"\n                animated'))
-    assert.ok(page.includes("<BookingDetails booking={b} actions={actions} compact />"))
+    assert.ok(page.includes('width="max-w-[440px]"\n                animated'))
+    // The booking is the quiet receipt with Edit booking (components/booking-sheet.tsx)
+    assert.ok(page.includes("{modal && <BookingSheet key={modal.id} booking={modal} actions={actions} />}"))
 })
 
 // --- The side panel next to the calendar (StayPanel), compact ---
@@ -244,11 +245,23 @@ test("side panel: compact layout; every label and action is still there", () => 
 test("calendar: a booking opens as a modal on wider screens and a bottom sheet on phones, same content", () => {
     const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
     assert.ok(/<AdminModal\s+open=\{!narrow && !!modal\}\s+onClose=\{closeBooking\}\s+labelledBy="booking-modal"/.test(page))
-    assert.ok(page.includes("{modal && bookingBody(modal)}"))
+    assert.ok(page.includes("{modal && <BookingSheet key={modal.id} booking={modal} actions={actions} />}"))
     assert.ok(page.includes('<AdminSheet open={narrow && !!modal} onClose={closeBooking} label="Booking" title={bookingTitle(lastModal.current)}>'))
-    assert.ok(page.includes("{bookingBody(lastModal.current)}"))
-    assert.ok(page.includes("<BookingDetails booking={b} actions={actions} compact />"))
-    // The sheet keeps a Done button, and closing goes through closeBooking (which folds any open form)
-    assert.ok(/onClick=\{closeBooking\} className="w-full min-h-12[^"]*">\s*Done/.test(page))
-    assert.equal(page.split("<BookingDetails").length - 1, 1, "one BookingDetails, shared by both")
+    assert.ok(page.includes("<BookingSheet key={lastModal.current.id} booking={lastModal.current} actions={actions} />"))
+    assert.equal(page.split("<BookingSheet").length - 1, 2, "the same BookingSheet in both")
+    // The old details panel and its Done button are gone from the Calendar (the Bookings page keeps BookingDetails)
+    assert.ok(!page.includes("<BookingDetails"))
+    assert.ok(!/onClick=\{closeBooking\}[^>]*>\s*Done/.test(page))
+    // The heading is the guest's name, or Edit booking while editing; closing folds the edit away
+    assert.ok(page.includes('actions.editingDates === b.id ? "Edit booking" : b.guestName'))
+    assert.ok(/const closeBooking = \(\) => \{\s*setModalBooking\(null\)\s*actions\.setEditingDates\(null\)/.test(page))
+})
+
+test("Coming up: a website stay's line names the guest without the repeated \"Booked by\"", () => {
+    const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
+    const comingUp = page.slice(page.indexOf("function ComingUp("), page.indexOf("function StayPanel("))
+    assert.ok(!comingUp.includes("Booked by"))
+    assert.ok(comingUp.includes('sub = `${where}${s.guestName}${s.guests && s.guests > 1 ? ` + ${s.guests - 1}` : ""} · website · ${length}`'))
+    // The other kinds of row keep their words
+    for (const text of ["Booked on Airbnb · name not shared", "Closed on Airbnb", "Blocked by hand"]) assert.ok(comingUp.includes(text), text)
 })

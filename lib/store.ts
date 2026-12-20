@@ -108,6 +108,19 @@ export async function setBookingGuest(id: string, guest: Pick<Booking, "guestNam
     return rows.length > 0 ? toBooking(rows[0]) : null
 }
 
+/** Set the guest's name, phone and email. Null when the booking does not exist. */
+export async function setBookingContact(
+    id: string,
+    contact: Pick<Booking, "guestName" | "guestPhone" | "guestEmail">,
+    tx: Db = db
+): Promise<Booking | null> {
+    const { rows } = await tx.query(
+        `UPDATE bookings SET guest_name = $2, guest_phone = $3, guest_email = $4 WHERE id = $1 RETURNING ${BOOKING_COLUMNS}`,
+        [id, contact.guestName, contact.guestPhone, contact.guestEmail]
+    )
+    return rows.length > 0 ? toBooking(rows[0]) : null
+}
+
 /**
  * Set what the host records for a guest booked on Airbnb: name, party size,
  * phone, note and payout (with its nightly price). Dates stay. Null when the

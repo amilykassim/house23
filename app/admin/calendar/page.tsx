@@ -35,7 +35,8 @@ import { SegmentedControl } from "@/components/segmented-control"
 import { Collapse, Skeleton, rise, undoable } from "@/components/admin-motion"
 import { AdminSheet, useNarrow } from "@/components/admin-sheet"
 import { AdminModal } from "@/components/admin-modal"
-import { BookingDetails, useBookingActions, type Booking } from "@/components/booking-details"
+import { useBookingActions, type Booking } from "@/components/booking-details"
+import { BookingSheet } from "@/components/booking-sheet"
 import { CalendarMonth, colorOf, stayLabel, type CellInfo } from "@/components/calendar-month"
 import { ClosedCard, MergeCard } from "@/components/airbnb-clash-card"
 import { readBookingPrefill } from "@/lib/booking-prefill"
@@ -361,15 +362,8 @@ export default function AdminCalendarPage() {
     // The last booking shown stays in the phone sheet while it slides away
     const lastModal = useRef<Booking | null>(null)
     if (modal) lastModal.current = modal
-    const bookingTitle = (b: Booking | null) => (b ? `${b.guestName} · ${dayLabel(b.checkIn)} → ${dayLabel(b.checkOut)}` : "")
-    const bookingBody = (b: Booking) => (
-        <div className="pt-3">
-            <p className="px-4 sm:px-5 pb-2.5 text-[13px] text-muted-foreground">
-                {b.houseName} · {plural(b.nights, "night")}
-            </p>
-            <BookingDetails booking={b} actions={actions} compact />
-        </div>
-    )
+    // The guest's name heads the receipt; Edit booking says so instead
+    const bookingTitle = (b: Booking | null) => (!b ? "" : actions.editingDates === b.id ? "Edit booking" : b.guestName)
 
     // --- Airbnb stays that need a decision (no email goes to the guest from any of these) ---
 
@@ -732,26 +726,17 @@ export default function AdminCalendarPage() {
                 open={!narrow && !!modal}
                 onClose={closeBooking}
                 labelledBy="booking-modal"
-                width="max-w-[480px]"
+                width="max-w-[440px]"
                 animated
                 title={bookingTitle(modal)}
-                footer={
-                    <button type="button" onClick={closeBooking} className="min-h-12 px-7 rounded-xl bg-foreground text-background text-[15px] font-bold hover:bg-foreground/85">
-                        Done
-                    </button>
-                }
             >
-                {modal && bookingBody(modal)}
+                {modal && <BookingSheet key={modal.id} booking={modal} actions={actions} />}
             </AdminModal>
             <AdminSheet open={narrow && !!modal} onClose={closeBooking} label="Booking" title={bookingTitle(lastModal.current)}>
+                {/* The sheet has its own side padding; the booking brings its own */}
                 {lastModal.current && (
                     <div className="-mx-4">
-                        {bookingBody(lastModal.current)}
-                        <div className="sticky bottom-0 bg-card px-4 pt-2 pb-1">
-                            <button type="button" onClick={closeBooking} className="w-full min-h-12 rounded-xl bg-foreground text-background text-[15px] font-bold hover:bg-foreground/85">
-                                Done
-                            </button>
-                        </div>
+                        <BookingSheet key={lastModal.current.id} booking={lastModal.current} actions={actions} />
                     </div>
                 )}
             </AdminSheet>
@@ -790,7 +775,7 @@ function ComingUp({
         const where = both ? `${houseName(row.house)} · ` : ""
         const length = row.now && s && s.checkIn < today ? `${plural(row.nights, "night")} left` : plural(row.nights, "night")
         let sub = ""
-        if (s?.kind === "website") sub = `${where}Booked by ${s.guestName}${s.guests && s.guests > 1 ? ` + ${s.guests - 1}` : ""} · website · ${length}`
+        if (s?.kind === "website") sub = `${where}${s.guestName}${s.guests && s.guests > 1 ? ` + ${s.guests - 1}` : ""} · website · ${length}`
         else if (s?.kind === "reserved") sub = `${where}Booked on Airbnb · name not shared · ${length}`
         else if (s?.kind === "closed") sub = `${where}Closed on Airbnb · ${length}`
         else if (row.run) sub = `${where}Blocked by hand · ${plural(row.run.days, "night")}${row.run.startedOn ? ` · started ${format(parseISO(row.run.startedOn), "EEE d MMM")}` : ""}`
