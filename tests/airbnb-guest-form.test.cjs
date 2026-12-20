@@ -123,25 +123,24 @@ test("card: a Reserved stay with no clash offers Add guest details and a small O
     assert.ok(/\) : \(\s*<a\s+href="https:\/\/www\.airbnb\.com\/hosting\/calendar"[\s\S]*?Manage on Airbnb/.test(panel))
 })
 
-test("card: every booking keeps Edit booking, past stays too; a guest recorded from Airbnb also gets Edit details", () => {
-    assert.ok(panel.includes('const airbnbGuest = stay.kind === "website" && !!stay.linkedEvent && booking?.source === "manual"'))
-    // Cancelled bookings aside, any booking can be changed, whenever its stay was
-    assert.ok(panel.includes('const canChange = !!booking && booking.status !== "cancelled"\n'))
-    assert.ok(!/const canChange = [^\n]*today/.test(panel))
+test("card: one main button for every booking, Airbnb-recorded ones too; Edit booking covers what Edit details did", () => {
     const buttons = panel.slice(panel.indexOf('{stay.kind === "website" ? ('), panel.indexOf(") : canAddDetails ? ("))
-    assert.ok(/Open booking[\s\S]*?\{canChange && \([\s\S]*?onClick=\{\(\) => onOpen\(true\)\}[\s\S]*?Edit booking/.test(buttons), "Edit booking for every booking that can change")
-    assert.ok(/\{airbnbGuest && \(\s*<button type="button" onClick=\{\(\) => setEditing\(true\)\}[^>]*>\s*Edit details/.test(buttons), "Edit details as well, not instead")
-    assert.ok(!/airbnbGuest \?/.test(buttons), "no longer one or the other")
+    // The receipt's own buttons (past stays keep Edit booking there), with Edit opening the booking's Edit
+    assert.ok(/<BookingButtons\s+key=\{booking\.id\}\s+booking=\{booking\}\s+actions=\{actions\}\s+onEdit=\{\(\) => onOpen\(true\)\}/.test(buttons))
+    for (const gone of ["Open booking", "Edit details", "airbnbGuest", "canChange"]) assert.ok(!panel.includes(gone), gone)
+    // Still loading: the button shows, greyed
+    assert.ok(/<button type="button" disabled className="[^"]*">\s*Edit booking/.test(buttons))
 })
 
 test("card: the form takes the card's place; it starts from the saved booking or from nothing; it ends on save or cancel", () => {
     assert.ok(panel.includes("{editing ? (\n                <AirbnbGuestForm"))
     assert.ok(panel.includes("stay={{ house: stay.house, start: eventStart, end: eventEnd }}"))
-    assert.ok(panel.includes("initial={initialDraft(airbnbGuest ? booking : null, nights)}"))
+    // Only "Add guest details" opens it now, so it always starts from nothing
+    assert.ok(panel.includes("initial={initialDraft(null, nights)}"))
     assert.ok(panel.includes('const [eventStart, eventEnd] = (stay.linkedEvent ?? `${stay.checkIn}:${stay.checkOut}`).split(":")'))
     assert.ok(/onSave=\{async \(body\) => \{\s*await onSaveDetails\(body\)\s*setEditing\(false\)\s*setDraft\(null\)/.test(panel))
     // Picking another stay closes the form
-    assert.ok(/useEffect\(\(\) => \{\s*setEditing\(false\)\s*setDraft\(null\)\s*\}, \[stay\?\.id\]\)/.test(panel))
+    assert.ok(/useEffect\(\(\) => \{\s*setEditing\(false\)\s*setDraft\(null\)\s*setAskUnlink\(false\)\s*\}, \[stay\?\.id\]\)/.test(panel))
 })
 
 test("card: the heading follows the name and guests as they are typed, and the avatar takes the first letter", () => {

@@ -35,8 +35,8 @@ import { SegmentedControl } from "@/components/segmented-control"
 import { Collapse, Skeleton, rise, undoable } from "@/components/admin-motion"
 import { AdminSheet, useNarrow } from "@/components/admin-sheet"
 import { AdminModal } from "@/components/admin-modal"
-import { useBookingActions, type Booking } from "@/components/booking-details"
-import { BookingSheet } from "@/components/booking-sheet"
+import { useBookingActions, type Booking, type BookingActions } from "@/components/booking-details"
+import { BookingButtons, BookingSheet, ConfirmDialog } from "@/components/booking-sheet"
 import { CalendarMonth, colorOf, stayLabel, type CellInfo } from "@/components/calendar-month"
 import { ClosedCard, MergeCard } from "@/components/airbnb-clash-card"
 import { readBookingPrefill } from "@/lib/booking-prefill"
@@ -345,6 +345,8 @@ export default function AdminCalendarPage() {
 
     // --- Bookings in the modal ---
 
+    // Merged with an Airbnb reservation: its dates are Airbnb's, so Edit booking doesn't move them
+    const linkedToAirbnb = (id: string) => allStays.some((s) => s.id === id && !!s.linkedEvent)
     const bookingOf = (stay: CalendarStay | null) => (stay && stay.kind === "website" ? bookings.find((b) => b.id === stay.id) ?? null : null)
     const openBooking = (id: string, changeDates = false) => {
         setModalBooking(id)
@@ -457,6 +459,7 @@ export default function AdminCalendarPage() {
             onUnlink={unlink}
             onRecord={() => selected && openNewBooking(selected.house, selected.checkIn, selected.checkOut)}
             onSaveDetails={saveDetails}
+            actions={actions}
             bare={bare}
         />
     )
@@ -730,13 +733,13 @@ export default function AdminCalendarPage() {
                 animated
                 title={bookingTitle(modal)}
             >
-                {modal && <BookingSheet key={modal.id} booking={modal} actions={actions} />}
+                {modal && <BookingSheet key={modal.id} booking={modal} actions={actions} linked={linkedToAirbnb(modal.id)} />}
             </AdminModal>
             <AdminSheet open={narrow && !!modal} onClose={closeBooking} label="Booking" title={bookingTitle(lastModal.current)}>
                 {/* The sheet has its own side padding; the booking brings its own */}
                 {lastModal.current && (
                     <div className="-mx-4">
-                        <BookingSheet key={lastModal.current.id} booking={lastModal.current} actions={actions} />
+                        <BookingSheet key={lastModal.current.id} booking={lastModal.current} actions={actions} linked={linkedToAirbnb(lastModal.current.id)} />
                     </div>
                 )}
             </AdminSheet>
@@ -884,6 +887,7 @@ function StayPanel({
     onUnlink,
     onRecord,
     onSaveDetails,
+    actions,
     bare = false,
 }: {
     stay: CalendarStay | null
@@ -895,21 +899,28 @@ function StayPanel({
     /** Open the card that resolves this stay (a merge, or nights to close) */
     onResolve: () => void
     canResolve: boolean
-    onUnlink: (house: string, bookingId: string) => void
+    /** Takes the Airbnb link away; settles once the server has answered (it tells the host itself) */
+    onUnlink: (house: string, bookingId: string) => Promise<void>
     /** Opens the New booking form on this stay's house and dates */
     onRecord: () => void
     /** Records or changes the guest of an Airbnb stay; rejects with the reason */
     onSaveDetails: (body: DetailsRequest) => Promise<void>
+    /** The booking's Accept, Edit, Reject, Cancel and Delete, as in its receipt */
+    actions: BookingActions
     /** Without its own card, inside the phone sheet */
     bare?: boolean
 }) {
-    // "Add guest details" / "Edit details": the form takes the card's place below
+    // "Add guest details": the form takes the card's place below
     // the heading, and the heading follows the name as it is typed
     const [editing, setEditing] = useState(false)
     const [draft, setDraft] = useState<{ name: string; guests: number } | null>(null)
+    // Unlink asks first, in the same pop-up as cancel and delete
+    const [askUnlink, setAskUnlink] = useState(false)
+    const [unlinking, setUnlinking] = useState(false)
     useEffect(() => {
         setEditing(false)
         setDraft(null)
+        setAskUnlink(false)
     }, [stay?.id])
 
     if (!stay) {
@@ -932,8 +943,6 @@ function StayPanel({
                 ? "Arrives tomorrow"
                 : `Arrives in ${until} days`
     const color = stay.kind === "closed" ? "#6A6A6A" : colorOf(stay.house)
-    // A guest booked on Airbnb whose details were recorded here (by hand, linked to the reservation)
-    const airbnbGuest = stay.kind === "website" && !!stay.linkedEvent && booking?.source === "manual"
     // A reservation with no booking of ours on its nights can take the guest's details
     const canAddDetails = stay.kind === "reserved" && !clash
     const typed = editing && draft ? draft.name.trim() : ""
@@ -957,37 +966,55 @@ function StayPanel({
                 ? { text: "Pending · doesn't block nights", bg: "#FEF3C7", fg: "#92400E" }
                 : { text: "Confirmed", bg: "#DBEAFE", fg: "#1E40AF" }
     const other = clash ? (clash.first.id === stay.id ? clash.second : clash.first) : null
-    // Past stays too: dates, total and guests can be put right after the guest has left
-    const canChange = !!booking && booking.status !== "cancelled"
+    // A booking's name opens its full receipt (email, request, MoMo, price breakdown)
+    const openable = stay.kind === "website" && !!booking && !editing
 
     return (
         <section aria-label="Selected stay" className={bare ? "pt-1 flex flex-col gap-3" : `${CARD} p-4 flex flex-col gap-3`}>
             <div className="text-[13px] text-muted-foreground">
                 <span className="font-semibold text-foreground">{headline}</span> · Velstays · {houseName(stay.house)}
             </div>
-            <div className="flex items-center gap-3">
-                <span className="shrink-0 w-11 h-11 rounded-full text-white text-lg font-bold flex items-center justify-center" style={{ background: color }}>
-                    {editing ? (
-                        typedLetter ? (
-                            <span key={typedLetter} className="m-pop">
-                                {typedLetter}
-                            </span>
-                        ) : (
-                            <Home aria-hidden="true" className="m-pop h-5 w-5" />
-                        )
-                    ) : stay.kind === "website" ? (
-                        (stay.guestName ?? "?").trim().charAt(0).toUpperCase()
-                    ) : (
-                        <Home aria-hidden="true" className="h-5 w-5" />
-                    )}
-                </span>
-                <div className="min-w-0 flex flex-col">
-                    <div className="text-[17px] font-bold tracking-[-0.01em] leading-tight text-foreground [overflow-wrap:anywhere]">{group}</div>
-                    <div className="text-[13px] leading-snug text-muted-foreground">
-                        {dayLabel(stay.checkIn)} – {dayLabel(stay.checkOut)} · {plural(nights, "night")}
-                    </div>
-                </div>
-            </div>
+            {(() => {
+                const who = (
+                    <>
+                        <span className="shrink-0 w-11 h-11 rounded-full text-white text-lg font-bold flex items-center justify-center" style={{ background: color }}>
+                            {editing ? (
+                                typedLetter ? (
+                                    <span key={typedLetter} className="m-pop">
+                                        {typedLetter}
+                                    </span>
+                                ) : (
+                                    <Home aria-hidden="true" className="m-pop h-5 w-5" />
+                                )
+                            ) : stay.kind === "website" ? (
+                                (stay.guestName ?? "?").trim().charAt(0).toUpperCase()
+                            ) : (
+                                <Home aria-hidden="true" className="h-5 w-5" />
+                            )}
+                        </span>
+                        <div className="min-w-0 flex flex-col">
+                            <div className="text-[17px] font-bold tracking-[-0.01em] leading-tight text-foreground [overflow-wrap:anywhere]">
+                                {group}
+                                {openable && <ChevronRight aria-hidden="true" className="inline-block ml-1 -mt-0.5 h-4 w-4 align-middle text-[#8A8A8A]" strokeWidth={2.4} />}
+                            </div>
+                            <div className="text-[13px] leading-snug text-muted-foreground">
+                                {dayLabel(stay.checkIn)} – {dayLabel(stay.checkOut)} · {plural(nights, "night")}
+                            </div>
+                        </div>
+                    </>
+                )
+                return openable ? (
+                    <button
+                        type="button"
+                        onClick={() => onOpen(false)}
+                        className="-m-1.5 p-1.5 rounded-xl flex items-center gap-3 text-left transition-colors duration-200 hover:bg-[#F7F7F7]"
+                    >
+                        {who}
+                    </button>
+                ) : (
+                    <div className="flex items-center gap-3">{who}</div>
+                )
+            })()}
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold" style={{ background: status.bg, color: status.fg }}>
                     {status.text}
@@ -998,12 +1025,34 @@ function StayPanel({
                             <Home aria-hidden="true" className="h-3 w-3" strokeWidth={2.6} />
                             Merged with an Airbnb reservation
                         </span>
-                        <button type="button" onClick={() => onUnlink(stay.house, stay.id)} className="min-h-8 font-semibold text-foreground underline underline-offset-4">
+                        <button type="button" onClick={() => setAskUnlink(true)} className="min-h-8 font-semibold text-foreground underline underline-offset-4">
                             Unlink
                         </button>
                     </span>
                 )}
             </div>
+            <ConfirmDialog
+                open={askUnlink && !!stay.linkedEvent}
+                onClose={() => setAskUnlink(false)}
+                busy={unlinking}
+                title="Unlink from Airbnb?"
+                confirm="Unlink"
+                keep="Keep linked"
+                onConfirm={async () => {
+                    setUnlinking(true)
+                    try {
+                        await onUnlink(stay.house, stay.id)
+                    } finally {
+                        setUnlinking(false)
+                        setAskUnlink(false)
+                    }
+                }}
+            >
+                <p>
+                    The booking keeps its guest, total and note. The Airbnb reservation shows on its own again, and these nights may show as
+                    a double booking until you resolve them. No email is sent.
+                </p>
+            </ConfirmDialog>
             {clash && other && (
                 <div className="rounded-xl border border-[#F3C4BE] bg-[#FFF0EE] px-3 py-2.5 flex flex-col gap-1 text-[#A1261A]">
                     <span className="text-[13px] font-bold">Double-booked: {plural(clash.nights, "night")}</span>
@@ -1022,7 +1071,7 @@ function StayPanel({
                 <AirbnbGuestForm
                     stay={{ house: stay.house, start: eventStart, end: eventEnd }}
                     nights={nights}
-                    initial={initialDraft(airbnbGuest ? booking : null, nights)}
+                    initial={initialDraft(null, nights)}
                     onDraft={setDraft}
                     onSave={async (body) => {
                         await onSaveDetails(body)
@@ -1081,24 +1130,22 @@ function StayPanel({
                     </button>
                 )}
                 {stay.kind === "website" ? (
-                    <div className="flex flex-col gap-2">
-                        <div className="flex gap-2">
-                            <button type="button" onClick={() => onOpen(false)} disabled={!booking} className="flex-1 min-h-11 rounded-full bg-foreground text-background text-sm font-bold hover:bg-foreground/85 disabled:opacity-45">
-                                Open booking
-                            </button>
-                            {canChange && (
-                                <button type="button" onClick={() => onOpen(true)} className="flex-1 min-h-11 rounded-full border border-[#B0B0B0] bg-card text-sm font-semibold text-foreground hover:bg-[#F7F7F7]">
-                                    Edit booking
-                                </button>
-                            )}
+                    // One main button, as in the receipt: Accept while it waits, else Edit booking; the rest are quiet links
+                    booking ? (
+                        <div className="flex flex-col gap-1">
+                            <BookingButtons
+                                key={booking.id}
+                                booking={booking}
+                                actions={actions}
+                                onEdit={() => onOpen(true)}
+                                primary="w-full min-h-11 rounded-full bg-foreground text-background text-sm font-bold hover:bg-foreground/85 transition-[background-color,opacity,transform] duration-200 active:scale-[0.98] disabled:opacity-45"
+                            />
                         </div>
-                        {/* A guest recorded from an Airbnb stay: name, guests, payout, phone and note in one place */}
-                        {airbnbGuest && (
-                            <button type="button" onClick={() => setEditing(true)} className="min-h-11 rounded-full bg-foreground text-background text-sm font-bold hover:bg-foreground/85">
-                                Edit details
-                            </button>
-                        )}
-                    </div>
+                    ) : (
+                        <button type="button" disabled className="min-h-11 rounded-full bg-foreground text-background text-sm font-bold disabled:opacity-45">
+                            Edit booking
+                        </button>
+                    )
                 ) : canAddDetails ? (
                     <div className="flex flex-col items-center gap-1">
                         <button type="button" onClick={() => setEditing(true)} className="w-full min-h-11 rounded-full bg-foreground text-background text-sm font-bold hover:bg-foreground/85">

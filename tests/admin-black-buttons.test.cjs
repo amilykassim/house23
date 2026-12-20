@@ -44,7 +44,8 @@ test("each button that was the accent colour is black, by its label", () => {
     }
     assert.ok(near("components/admin-booking-review.tsx", "Confirm Rejection").includes(black))
     assert.ok(read("components/booking-details.tsx").includes(`const DELETE_YES = "min-h-11 px-4 rounded-full ${black}`))
-    assert.ok(near("app/admin/calendar/page.tsx", "Edit details").includes(black), "Edit details")
+    // The stay card's one main button (Accept booking or Edit booking) is black
+    assert.ok(read("app/admin/calendar/page.tsx").includes(`primary="w-full min-h-11 rounded-full ${black} `), "stay card main button")
 })
 
 test("Resolve, in the double-booking warning, is black; the warning box stays red", () => {

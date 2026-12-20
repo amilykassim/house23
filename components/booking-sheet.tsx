@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { differenceInCalendarDays, format, isAfter, parseISO } from "date-fns"
-import { ChevronRight, Minus, Plus } from "lucide-react"
+import { ChevronRight, Lock, Minus, Plus } from "lucide-react"
 import { ADMIN_NIGHTLY_PRICE_RWF, formatRwf, formatUsd, usdLineToRwf } from "@/lib/currency"
 import { REJECTION_REASONS, type RejectionReason } from "@/lib/rejection-reasons"
 import { NOTE_MAX } from "@/lib/booking-note"
@@ -45,8 +45,11 @@ const MAX_GUESTS = 20
 
 type Ask = "cancel" | "reject" | "confirm" | "delete" | null
 
-/** A booking's receipt and Edit booking. Edit is open while `actions.editingDates` is this booking. */
-export function BookingSheet({ booking, actions }: { booking: Booking; actions: BookingActions }) {
+/**
+ * A booking's receipt and Edit booking. Edit is open while `actions.editingDates` is this booking.
+ * `linked`: merged with an Airbnb reservation, so its dates are Airbnb's and Edit doesn't move them.
+ */
+export function BookingSheet({ booking, actions, linked = false }: { booking: Booking; actions: BookingActions; linked?: boolean }) {
     const editing = actions.editingDates === booking.id
     // Only a switch between the receipt and Edit plays the rise, not the first opening
     const shownFirst = useRef(editing)
@@ -56,7 +59,7 @@ export function BookingSheet({ booking, actions }: { booking: Booking; actions: 
     return (
         <div className="flex flex-col">
             {editing ? (
-                <EditBooking key="edit" booking={booking} actions={actions} rise={switched.current} />
+                <EditBooking key="edit" booking={booking} actions={actions} linked={linked} rise={switched.current} />
             ) : (
                 <Receipt key="view" booking={booking} actions={actions} rise={switched.current} />
             )}
@@ -93,27 +96,10 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 // --- The receipt ---
 
 function Receipt({ booking, actions, rise }: { booking: Booking; actions: BookingActions; rise: boolean }) {
-    const [ask, setAsk] = useState<Ask>(null)
-    const [reason, setReason] = useState<RejectionReason>("dates_unavailable")
-    const busy = actions.updatingStatus === booking.id
-    const deleting = actions.deletingBooking === booking.id
-    const past = isAfter(new Date(), parseISO(booking.checkOut))
-    const reviewing = booking.status === "pending" && !past
     const manual = booking.source === "manual"
     const rate = usdLineToRwf(booking.pricePerNight, manual)
     const cleaning = booking.cleaningFee > 0 ? usdLineToRwf(booking.cleaningFee, manual) : 0
     const note = booking.note ?? ""
-
-    const close = () => setAsk(null)
-    const setStatus = async (status: Booking["status"], why?: RejectionReason) => {
-        await actions.handleStatusChange(booking.id, status, why)
-        close()
-    }
-    const remove = async () => {
-        await actions.handleDelete(booking.id)
-        close()
-    }
-    const told = booking.guestEmail ? "The guest gets an email" : "There is no email for this guest, so nobody is told."
 
     return (
         <>
@@ -172,43 +158,86 @@ function Receipt({ booking, actions, rise }: { booking: Booking; actions: Bookin
             </Rise>
 
             <Rise on={rise} delay={0.1} className={`${FOOTER} flex flex-col gap-1.5`}>
-                {reviewing ? (
-                    <button type="button" onClick={() => actions.handleStatusChange(booking.id, "confirmed")} disabled={busy} className={PRIMARY}>
-                        {busy ? "Accepting..." : "Accept booking"}
-                    </button>
-                ) : (
-                    <button type="button" onClick={() => actions.openDatesForm(booking)} className={PRIMARY}>
-                        Edit booking
-                    </button>
-                )}
-                <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-4">
-                        {reviewing && (
-                            <button type="button" onClick={() => actions.openDatesForm(booking)} className={`${LINK} text-foreground`}>
-                                Edit booking
-                            </button>
-                        )}
-                        {reviewing && (
-                            <button type="button" onClick={() => setAsk("reject")} className={`${LINK} text-foreground`}>
-                                Reject
-                            </button>
-                        )}
-                        {booking.status === "confirmed" && !past && (
-                            <button type="button" onClick={() => setAsk("cancel")} className={`${LINK} text-foreground`}>
-                                Cancel booking
-                            </button>
-                        )}
-                        {booking.status === "cancelled" && !past && (
-                            <button type="button" onClick={() => setAsk("confirm")} className={`${LINK} text-foreground`}>
-                                Confirm it again
-                            </button>
-                        )}
-                    </div>
-                    <button type="button" onClick={() => setAsk("delete")} className={`${LINK} text-primary`}>
-                        Delete
-                    </button>
-                </div>
+                <BookingButtons booking={booking} actions={actions} onEdit={() => actions.openDatesForm(booking)} />
             </Rise>
+        </>
+    )
+}
+
+/**
+ * A booking's one main button and its quiet links, in the receipt's footer and
+ * in the Calendar's stay card: Accept while it waits (Edit booking and Reject
+ * as links), else Edit booking; Cancel booking or Confirm it again; Delete.
+ * Each of the last asks first in a small pop-up.
+ */
+export function BookingButtons({
+    booking,
+    actions,
+    onEdit,
+    primary = PRIMARY,
+}: {
+    booking: Booking
+    actions: BookingActions
+    onEdit: () => void
+    /** The main button's look: the receipt's by default, the stay card's pill there */
+    primary?: string
+}) {
+    const [ask, setAsk] = useState<Ask>(null)
+    const [reason, setReason] = useState<RejectionReason>("dates_unavailable")
+    const busy = actions.updatingStatus === booking.id
+    const deleting = actions.deletingBooking === booking.id
+    const past = isAfter(new Date(), parseISO(booking.checkOut))
+    const reviewing = booking.status === "pending" && !past
+
+    const close = () => setAsk(null)
+    const setStatus = async (status: Booking["status"], why?: RejectionReason) => {
+        await actions.handleStatusChange(booking.id, status, why)
+        close()
+    }
+    const remove = async () => {
+        await actions.handleDelete(booking.id)
+        close()
+    }
+    const told = booking.guestEmail ? "The guest gets an email" : "There is no email for this guest, so nobody is told."
+
+    return (
+        <>
+            {reviewing ? (
+                <button type="button" onClick={() => actions.handleStatusChange(booking.id, "confirmed")} disabled={busy} className={primary}>
+                    {busy ? "Accepting..." : "Accept booking"}
+                </button>
+            ) : (
+                <button type="button" onClick={onEdit} className={primary}>
+                    Edit booking
+                </button>
+            )}
+            <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-4">
+                    {reviewing && (
+                        <button type="button" onClick={onEdit} className={`${LINK} text-foreground`}>
+                            Edit booking
+                        </button>
+                    )}
+                    {reviewing && (
+                        <button type="button" onClick={() => setAsk("reject")} className={`${LINK} text-foreground`}>
+                            Reject
+                        </button>
+                    )}
+                    {booking.status === "confirmed" && !past && (
+                        <button type="button" onClick={() => setAsk("cancel")} className={`${LINK} text-foreground`}>
+                            Cancel booking
+                        </button>
+                    )}
+                    {booking.status === "cancelled" && !past && (
+                        <button type="button" onClick={() => setAsk("confirm")} className={`${LINK} text-foreground`}>
+                            Confirm it again
+                        </button>
+                    )}
+                </div>
+                <button type="button" onClick={() => setAsk("delete")} className={`${LINK} text-primary`}>
+                    Delete
+                </button>
+            </div>
 
             <ConfirmDialog
                 open={ask === "cancel" || ask === "reject"}
@@ -274,7 +303,7 @@ function Receipt({ booking, actions, rise }: { booking: Booking; actions: Bookin
 
 // --- Edit booking ---
 
-function EditBooking({ booking, actions, rise }: { booking: Booking; actions: BookingActions; rise: boolean }) {
+function EditBooking({ booking, actions, linked, rise }: { booking: Booking; actions: BookingActions; linked: boolean; rise: boolean }) {
     const { datesDraft, setDatesDraft, takenForMove, savingEdit, saveEdit, setEditingDates } = actions
     const [name, setName] = useState(booking.guestName)
     const [phone, setPhone] = useState(booking.guestPhone)
@@ -284,7 +313,8 @@ function EditBooking({ booking, actions, rise }: { booking: Booking; actions: Bo
     // A cancelled booking can't move: only its guest and note change
     const canMove = booking.status !== "cancelled"
 
-    const { checkIn, checkOut } = datesDraft
+    // Merged with Airbnb: the dates stay Airbnb's (guests and total still change, sent with them)
+    const { checkIn, checkOut } = linked ? booking : datesDraft
     const nights = checkIn && checkOut ? differenceInCalendarDays(parseISO(checkOut), parseISO(checkIn)) : 0
     // Free nights stay free (at least one night stays paid), as the server keeps them
     const paidNights = nights - Math.min(booking.freeNights ?? 0, Math.max(nights - 1, 0))
@@ -354,6 +384,21 @@ function EditBooking({ booking, actions, rise }: { booking: Booking; actions: Bo
                     <>
                         <p className={CAPTION}>Stay</p>
                         <div className={GROUP}>
+                            {linked ? (
+                                <div className={ROW}>
+                                    <span className={LABEL}>Dates</span>
+                                    <span className={`${VALUE} flex flex-col items-end`}>
+                                        <span className="text-[16px]">
+                                            {shortDay(booking.checkIn)} → {shortDay(booking.checkOut)}
+                                        </span>
+                                        <span className="flex items-center gap-1 text-xs font-semibold text-muted-foreground">
+                                            <Lock aria-hidden="true" className="h-3 w-3" strokeWidth={2.6} />
+                                            Set by Airbnb
+                                        </span>
+                                    </span>
+                                </div>
+                            ) : (
+                            <>
                             <button type="button" onClick={() => setCalendar((o) => !o)} aria-expanded={calendar} className={`${ROW} w-full text-left`}>
                                 <span className={LABEL}>Dates</span>
                                 <span className={`${VALUE} text-[16px]`}>
@@ -375,6 +420,8 @@ function EditBooking({ booking, actions, rise }: { booking: Booking; actions: Bo
                                     />
                                 </div>
                             </Fold>
+                            </>
+                            )}
                             <div className={ROW}>
                                 <span className={LABEL}>Guests</span>
                                 <span className={`${VALUE} text-[16px] tabular-nums`}>{guests}</span>
@@ -433,7 +480,7 @@ function EditBooking({ booking, actions, rise }: { booking: Booking; actions: Bo
                     />
                 </div>
                 <p className="mt-3 px-1 text-xs leading-relaxed text-[#8A8A8A]">
-                    {canMove && booking.status === "confirmed" ? "New dates move the booking on the calendar. " : ""}No email goes to the guest.
+                    {canMove && !linked && booking.status === "confirmed" ? "New dates move the booking on the calendar. " : ""}No email goes to the guest.
                 </p>
             </Rise>
 
@@ -465,6 +512,7 @@ export function ConfirmDialog({
     title,
     confirm,
     onConfirm,
+    keep = "Keep it",
     children,
 }: {
     open: boolean
@@ -473,6 +521,8 @@ export function ConfirmDialog({
     title: string
     confirm: string
     onConfirm: () => void
+    /** The button that closes it without acting */
+    keep?: string
     children: ReactNode
 }) {
     const card = useRef<HTMLDivElement>(null)
@@ -480,8 +530,8 @@ export function ConfirmDialog({
     closeRef.current = busy ? () => {} : onClose
     const still = useReducedMotion()
     // The last words stay while it fades out
-    const shown = useRef({ title, confirm, children })
-    if (open) shown.current = { title, confirm, children }
+    const shown = useRef({ title, confirm, keep, children })
+    if (open) shown.current = { title, confirm, keep, children }
     const [mounted, setMounted] = useState(false)
     useEffect(() => setMounted(true), [])
 
@@ -544,7 +594,7 @@ export function ConfirmDialog({
                         <div className="mt-2 text-sm leading-relaxed text-[#484848]">{last.children}</div>
                         <div className="mt-5 flex gap-2">
                             <button type="button" onClick={() => closeRef.current()} className={`${SECONDARY} flex-1 min-h-[46px]`}>
-                                Keep it
+                                {last.keep}
                             </button>
                             <button type="button" onClick={onConfirm} disabled={busy} className={`${PRIMARY} flex-1 min-h-[46px]`}>
                                 {busy ? "One moment..." : last.confirm}

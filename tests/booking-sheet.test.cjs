@@ -9,7 +9,7 @@ const fs = require("fs")
 const path = require("path")
 const React = require("react")
 const { renderToStaticMarkup } = require("react-dom/server")
-const { BookingSheet } = require("../components/booking-sheet.tsx")
+const { BookingSheet, BookingButtons } = require("../components/booking-sheet.tsx")
 const { useBookingActions } = require("../components/booking-details.tsx")
 const { rangeCells } = require("../components/date-range-picker.tsx")
 
@@ -279,4 +279,60 @@ test("saveEdit: a refusal or no connection changes nothing and says false", asyn
     probe = hookWith()
     assert.equal(await probe.actions.saveEdit(base, details), false)
     assert.deepEqual([probe.calls.set, probe.calls.changed], [[], []])
+})
+
+// --- The same buttons on the Calendar's stay card ---
+
+const cardButtons = (booking, over) =>
+    renderToStaticMarkup(React.createElement(BookingButtons, { booking, actions: state(over), onEdit: noop, primary: "CARD-PILL" }))
+
+test("stay card buttons: the receipt's buttons, for every status and past stays, in the card's look", () => {
+    for (const b of [
+        base,
+        { ...base, status: "pending" },
+        { ...base, status: "cancelled" },
+        { ...base, ...past },
+        { ...base, ...past, status: "pending" },
+    ]) {
+        assert.deepEqual(buttons(cardButtons(b)), buttons(render(b)).filter((t) => t !== "Cancel" && t !== "Save changes"), b.status)
+    }
+    assert.deepEqual(buttons(cardButtons(base)), ["Edit booking", "Cancel booking", "Delete"])
+    assert.deepEqual(buttons(cardButtons({ ...base, status: "pending" })), ["Accept booking", "Edit booking", "Reject", "Delete"])
+    // The main button takes the look it is given; the receipt keeps its own
+    assert.ok(cardButtons(base).startsWith('<button type="button" class="CARD-PILL">Edit booking'))
+    assert.ok(cardButtons({ ...base, status: "pending" }).includes('class="CARD-PILL">Accept booking'))
+    assert.ok(!render(base).includes("CARD-PILL"))
+    assert.ok(!cardButtons(base).includes("alertdialog"))
+})
+
+// --- Edit booking, merged with Airbnb: the dates are Airbnb's ---
+
+const editLinked = (booking, linked, over = {}) =>
+    renderToStaticMarkup(React.createElement(BookingSheet, { booking, linked, actions: state({ editingDates: booking.id, ...over }) }))
+const otherDraft = { datesDraft: { checkIn: "2099-04-01", checkOut: "2099-04-03", amount: "314000", guests: "2" } }
+
+test("edit, merged with Airbnb: the dates show as set by Airbnb and can't be picked; guests and total still change", () => {
+    const html = editLinked(base, true)
+    assert.ok(html.includes("Mar 10 → Mar 14"))
+    assert.ok(html.includes("Set by Airbnb"))
+    assert.ok(!html.includes("aria-expanded"), "no date picker")
+    assert.ok(!html.includes("New dates move the booking"))
+    assert.ok(html.includes('aria-label="One guest more"'))
+    assert.ok(html.includes('aria-label="Total paid, RWF"'))
+    // Whatever the draft says, the booking's own dates are used (4 nights for the set price)
+    const drifted = editLinked(base, true, otherDraft)
+    assert.ok(drifted.includes("Mar 10 → Mar 14"))
+    assert.ok(drifted.includes("Set price · 4 nights"))
+    assert.ok(!drifted.includes("Apr 1"))
+})
+
+test("edit, not merged: unchanged, the dates are picked as before", () => {
+    for (const html of [editLinked(base, false), editing(base)]) {
+        assert.ok(html.includes('aria-expanded="false"'))
+        assert.ok(!html.includes("Set by Airbnb"))
+        assert.ok(html.includes("New dates move the booking on the calendar."))
+    }
+    const drifted = editLinked(base, false, otherDraft)
+    assert.ok(drifted.includes("Apr 1 → Apr 3"))
+    assert.ok(drifted.includes("Set price · 2 nights"))
 })
