@@ -27,7 +27,7 @@ const navItems: { href: string; label: string; exact: boolean; icon: string }[] 
     { href: "/admin/calendar", label: "Calendar", exact: false, icon: "M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" },
     { href: "/admin/insights", label: "Insights", exact: false, icon: "M4 20h16M7 16v-5M12 16V6M17 16V9" },
     { href: "/admin/expenses", label: "Expenses", exact: false, icon: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6" },
-    { href: "/admin", label: "Dashboard", exact: true, icon: "M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 14h7v6H4z" },
+    { href: "/admin", label: "Dashboard", exact: true, icon: "M5.5 19a8.5 8.5 0 1 1 13 0M12 13.5l3-3.5M8 19h8" }, // a gauge
     { href: "/admin/bookings", label: "Bookings", exact: false, icon: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" },
     { href: "/admin/listing", label: "Listing", exact: false, icon: "M3 11l9-7 9 7M5 9.5V20h14V9.5M10 20v-6h4v6" },
     { href: "/admin/emails", label: "Emails", exact: false, icon: "M4 6h16v12H4zM4 7l8 6 8-6" },

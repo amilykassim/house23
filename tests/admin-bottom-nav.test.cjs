@@ -71,6 +71,14 @@ test("phones: every icon is one path with pathLength 1, so the draw-in runs the 
     assert.equal(bar.split('pathLength="1"').length - 1, 5)
 })
 
+test("phones: Dashboard is a gauge (dial, needle, base line), not the old four tiles", () => {
+    const bar = phoneBar(render("/admin"))
+    const dash = bar.slice(bar.indexOf('<a href="/admin" '), bar.indexOf("</a>", bar.indexOf('<a href="/admin" ')))
+    assert.ok(dash.includes('d="M5.5 19a8.5 8.5 0 1 1 13 0M12 13.5l3-3.5M8 19h8"'))
+    assert.ok(!bar.includes("M4 4h7v7H4z"))
+    assert.ok(dash.includes('class="m-draw"'), "still drawn in when open")
+})
+
 test("phones: Dashboard is exact, so /admin/bookings does not light it up; More does instead", () => {
     for (const at of ["/admin/bookings", "/admin/listing", "/admin/emails"]) {
         const bar = phoneBar(render(at))
