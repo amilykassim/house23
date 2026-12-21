@@ -116,7 +116,7 @@ dbTest("website booking: saved as before, admin and guest emailed as before, and
             key: `booking:${id}`,
             kind: "booking-request",
             title: "Booking request · House 23",
-            body: "Aline K. · 10–13 Apr · 3 nights · 210,000 RWF",
+            body: "Aline K. · from {day} · 3 nights · 210,000 RWF",
             href: `/admin/calendar?booking=${id}`,
             read: false,
         },
@@ -125,6 +125,7 @@ dbTest("website booking: saved as before, admin and guest emailed as before, and
     assert.equal(list.status, 200)
     assert.equal(list.json.unread, 1)
     assert.equal(list.json.notifications[0].title, "Booking request · House 23")
+    assert.equal(list.json.notifications[0].day, "2027-04-10")
     assert.equal(list.json.notifications[0].read, false)
 })
 

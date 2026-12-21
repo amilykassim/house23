@@ -4,9 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { usePathname, useRouter } from "next/navigation"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
-import { Bell, CalendarPlus, CloudOff, LogIn, LogOut, Receipt, TriangleAlert } from "lucide-react"
+import { Bell, BellRing, CalendarPlus, CloudOff, LogIn, LogOut, Receipt, TriangleAlert } from "lucide-react"
+import { currentSubscription, pushState, resync, turnOff, turnOn, type PushState } from "@/lib/push-client"
 import { AdminSheet, useNarrow } from "@/components/admin-sheet"
-import { ago, CALENDAR_TARGET_EVENT, type AdminNotification, type NotificationKind } from "@/lib/notifications"
+import { ago, CALENDAR_TARGET_EVENT, kigaliDay, wording, type AdminNotification, type NotificationKind } from "@/lib/notifications"
 
 // The bell in the back office header: a dropdown on a computer, a bottom sheet
 // on a phone. It reads /api/notifications when a page opens, when the tab comes
@@ -61,6 +62,14 @@ export function NotificationBell() {
         document.addEventListener("visibilitychange", onVisible)
         return () => document.removeEventListener("visibilitychange", onVisible)
     }, [load])
+    // A push alert arriving while a page is open refreshes the bell
+    useEffect(() => {
+        const sw = typeof navigator !== "undefined" ? navigator.serviceWorker : undefined
+        if (!sw) return
+        const onMessage = (e: MessageEvent) => e.data?.type === "notifications-changed" && void load()
+        sw.addEventListener("message", onMessage)
+        return () => sw.removeEventListener("message", onMessage)
+    }, [load])
 
     // Computer: a click outside or Escape closes the dropdown (the phone sheet does its own)
     useEffect(() => {
@@ -109,7 +118,12 @@ export function NotificationBell() {
         setOpen((o) => !o)
     }
 
-    const list = <NotificationList items={items} loaded={loaded} unread={unread} big={narrow} onOpen={openItem} onReadAll={() => markRead("all")} />
+    const list = (
+        <>
+            <NotificationList items={items} loaded={loaded} unread={unread} big={narrow} onOpen={openItem} onReadAll={() => markRead("all")} />
+            <DeviceAlerts big={narrow} />
+        </>
+    )
 
     return (
         <div ref={wrap} className="relative shrink-0">
@@ -184,6 +198,7 @@ function NotificationList({
     onReadAll: () => void
 }) {
     const now = Date.now()
+    const today = kigaliDay(now)
     const fresh = items.filter((n) => !n.read)
     const earlier = items.filter((n) => n.read)
     const pad = big ? "px-1" : "px-5"
@@ -194,6 +209,8 @@ function NotificationList({
     const row = (n: AdminNotification) => {
         const Icon = ICONS[n.kind] ?? Bell
         const warn = n.kind === "airbnb-clash"
+        // "Check-in tomorrow" today reads "Check-in today" tomorrow
+        const { title, body } = wording(n, today)
         return (
             <li key={n.id}>
                 <button
@@ -205,8 +222,8 @@ function NotificationList({
                         <Icon className="w-[18px] h-[18px]" strokeWidth={1.8} aria-hidden="true" />
                     </span>
                     <span className="flex-1 min-w-0 flex flex-col gap-0.5">
-                        <span className={`${big ? "text-[15px]" : "text-sm"} ${n.read ? "font-semibold" : "font-bold"} text-foreground leading-snug`}>{n.title}</span>
-                        {n.body && <span className={`${big ? "text-sm" : "text-[13px]"} text-muted-foreground leading-snug`}>{n.body}</span>}
+                        <span className={`${big ? "text-[15px]" : "text-sm"} ${n.read ? "font-semibold" : "font-bold"} text-foreground leading-snug`}>{title}</span>
+                        {body && <span className={`${big ? "text-sm" : "text-[13px]"} text-muted-foreground leading-snug`}>{body}</span>}
                         {n.kind === "booking-request" && !n.read && (
                             <span className="mt-2 self-start h-9 px-4 rounded-[10px] bg-[#222222] text-white text-[13px] font-semibold flex items-center">Review booking</span>
                         )}
@@ -238,6 +255,84 @@ function NotificationList({
                     <div className={`${pad} pt-4 pb-1.5 text-xs font-semibold text-muted-foreground ${fresh.length > 0 ? "border-t border-[#EBEBEB] mt-2" : ""}`}>Earlier</div>
                     <ul className="flex flex-col gap-px">{earlier.map(row)}</ul>
                 </>
+            )}
+        </div>
+    )
+}
+
+/** What the alerts row says under its title, per state. */
+export const ALERT_NOTES: Record<PushState, string> = {
+    on: "Alerts come to this device, even when the app is closed.",
+    off: "Get these as alerts, even when the app is closed.",
+    install: "On iPhone: tap Share, then Add to Home Screen, and open Velstays from there.",
+    denied: "Alerts are blocked for this site. Allow them in your browser or phone settings.",
+    unsupported: "This browser can't show alerts.",
+}
+
+/** "Alerts on this device": push alerts turned on or off here. */
+function DeviceAlerts({ big }: { big: boolean }) {
+    const [state, setState] = useState<PushState | null>(null)
+    const [busy, setBusy] = useState(false)
+    const [failed, setFailed] = useState(false)
+
+    useEffect(() => {
+        let live = true
+        const look = async () => {
+            const env = {
+                hasServiceWorker: "serviceWorker" in navigator,
+                hasPushManager: "PushManager" in window,
+                hasNotification: "Notification" in window,
+                permission: "Notification" in window ? Notification.permission : "default",
+                standalone: window.matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true,
+                userAgent: navigator.userAgent,
+                subscribed: false,
+            }
+            if (env.hasServiceWorker && env.hasPushManager) env.subscribed = !!(await currentSubscription().catch(() => null))
+            const s = pushState(env)
+            if (live) setState(s)
+            // Already on: make sure the server still has this device
+            if (s === "on") void resync().catch(() => {})
+        }
+        void look()
+        return () => {
+            live = false
+        }
+    }, [])
+
+    if (!state) return null
+    const change = async (on: boolean) => {
+        setBusy(true)
+        setFailed(false)
+        try {
+            setState(await (on ? turnOn() : turnOff()))
+        } catch {
+            setFailed(true)
+        } finally {
+            setBusy(false)
+        }
+    }
+    const pad = big ? "px-1" : "px-5"
+
+    return (
+        <div className={`${pad} ${big ? "pt-3 pb-1" : "pt-3 pb-4"} border-t border-[#EBEBEB] flex items-center gap-3`}>
+            <span className="w-9 h-9 shrink-0 rounded-full bg-[#F2F2F2] text-foreground flex items-center justify-center">
+                <BellRing className="w-[18px] h-[18px]" strokeWidth={1.8} aria-hidden="true" />
+            </span>
+            <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+                <span className={`${big ? "text-[15px]" : "text-sm"} font-semibold text-foreground`}>Alerts on this device</span>
+                <span className={`${big ? "text-sm" : "text-[13px]"} text-muted-foreground leading-snug`} role={failed ? "alert" : undefined}>
+                    {failed ? "That didn't work. Try again." : ALERT_NOTES[state]}
+                </span>
+            </span>
+            {state === "off" && (
+                <button type="button" disabled={busy} onClick={() => change(true)} className="shrink-0 h-10 px-4 rounded-[10px] bg-[#222222] text-white text-[13px] font-semibold disabled:opacity-60">
+                    {busy ? "Turning on…" : "Turn on"}
+                </button>
+            )}
+            {state === "on" && (
+                <button type="button" disabled={busy} onClick={() => change(false)} className="shrink-0 min-h-11 px-1 text-[13px] font-semibold text-foreground underline underline-offset-4 disabled:opacity-60">
+                    Turn off
+                </button>
             )}
         </div>
     )

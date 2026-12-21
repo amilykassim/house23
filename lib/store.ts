@@ -413,18 +413,18 @@ export async function setHouseSetting(key: HouseSettingKey, house: string, value
 
 /**
  * Save notifications. One whose key is already saved is left as it is (read
- * or not), so telling the same event twice saves it once. Returns how many
- * were new.
+ * or not), so telling the same event twice saves it once. Returns the ones
+ * that were new.
  */
-export async function addNotifications(drafts: NotificationDraft[], tx: Db = db): Promise<number> {
-    let added = 0
+export async function addNotifications(drafts: NotificationDraft[], tx: Db = db): Promise<NotificationDraft[]> {
+    const added: NotificationDraft[] = []
     for (const n of drafts) {
         const { rowCount } = await tx.query(
-            `INSERT INTO notifications (key, kind, title, body, href) VALUES ($1, $2, $3, $4, $5)
+            `INSERT INTO notifications (key, kind, title, body, href, day) VALUES ($1, $2, $3, $4, $5, $6)
              ON CONFLICT (key) DO NOTHING`,
-            [n.key, n.kind, n.title, n.body, n.href]
+            [n.key, n.kind, n.title, n.body, n.href, n.day ?? null]
         )
-        added += rowCount ?? 0
+        if (rowCount) added.push(n)
     }
     return added
 }
@@ -432,7 +432,7 @@ export async function addNotifications(drafts: NotificationDraft[], tx: Db = db)
 /** The newest notifications, and how many of all are unread. */
 export async function listNotifications(limit = 30, tx: Db = db): Promise<{ notifications: AdminNotification[]; unread: number }> {
     const { rows } = await tx.query(
-        `SELECT id, kind, title, body, href, created_at AS "createdAt", read_at IS NOT NULL AS read
+        `SELECT id, kind, title, body, href, day, created_at AS "createdAt", read_at IS NOT NULL AS read
          FROM notifications ORDER BY created_at DESC, id DESC LIMIT $1`,
         [limit]
     )
@@ -456,4 +456,46 @@ export async function markNotificationsRead(ids: number[] | "all", tx: Db = db):
 export async function pruneNotifications(days: number, tx: Db = db): Promise<number> {
     const { rowCount } = await tx.query(`DELETE FROM notifications WHERE created_at < now() - make_interval(days => $1::int)`, [days])
     return rowCount ?? 0
+}
+
+// ── Push alerts ───────────────────────────────────────────────
+
+export interface PushSubscriptionRow {
+    endpoint: string
+    p256dh: string
+    auth: string
+}
+
+/** Save a device's push subscription; the same endpoint again replaces its keys. */
+export async function savePushSubscription(sub: PushSubscriptionRow & { userAgent: string }, tx: Db = db): Promise<void> {
+    await tx.query(
+        `INSERT INTO push_subscriptions (endpoint, p256dh, auth, user_agent) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (endpoint) DO UPDATE SET p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth, user_agent = EXCLUDED.user_agent`,
+        [sub.endpoint, sub.p256dh, sub.auth, sub.userAgent]
+    )
+}
+
+export async function listPushSubscriptions(tx: Db = db): Promise<PushSubscriptionRow[]> {
+    const { rows } = await tx.query(`SELECT endpoint, p256dh, auth FROM push_subscriptions ORDER BY created_at`)
+    return rows
+}
+
+/** Forget a device; fine when it isn't saved. Returns whether one was removed. */
+export async function deletePushSubscription(endpoint: string, tx: Db = db): Promise<boolean> {
+    const { rowCount } = await tx.query(`DELETE FROM push_subscriptions WHERE endpoint = $1`, [endpoint])
+    return (rowCount ?? 0) > 0
+}
+
+// ── App settings ──────────────────────────────────────────────
+
+/**
+ * The value saved under `key`, saving `make()` first when there is none. Two
+ * callers at once both get the one value that was saved first.
+ */
+export async function getOrCreateAppSetting<T>(key: string, make: () => T, tx: Db = db): Promise<T> {
+    const found = await tx.query(`SELECT value FROM app_settings WHERE key = $1`, [key])
+    if (found.rows[0]) return found.rows[0].value
+    await tx.query(`INSERT INTO app_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING`, [key, JSON.stringify(make())])
+    const saved = await tx.query(`SELECT value FROM app_settings WHERE key = $1`, [key])
+    return saved.rows[0].value
 }

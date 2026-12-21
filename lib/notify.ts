@@ -9,11 +9,12 @@ import { readHouseLinks } from "@/lib/airbnb-merge"
 import { checkNotifications, type NotificationDraft } from "@/lib/notifications"
 import type { FeedReadLike } from "@/lib/airbnb-feed-health"
 import type { AirbnbEvent } from "@/lib/calendar-grid"
+import { pushNotifications } from "@/lib/push"
 
-/** Save these notifications; a failure is logged, never thrown. */
+/** Save these notifications and alert devices of the new ones; a failure is logged, never thrown. */
 export async function notify(...drafts: NotificationDraft[]): Promise<void> {
     try {
-        await addNotifications(drafts)
+        await pushNotifications(await addNotifications(drafts))
     } catch (error) {
         console.error("[notify]", error)
     }
@@ -66,5 +67,7 @@ export async function runChecks(now: number, fetchAirbnb = fetchAirbnbAvailabili
     })
     const added = await addNotifications(drafts)
     await pruneNotifications(KEEP_DAYS)
-    return added
+    // Only the new ones: a check run again alerts nobody twice
+    await pushNotifications(added)
+    return added.length
 }

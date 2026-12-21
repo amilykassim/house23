@@ -7,7 +7,8 @@ export async function middleware(request: NextRequest) {
     if (!(await isAdminRequest(request))) {
       // Redirect to the login page with a return URL
       const loginUrl = new URL("/admin-login", request.url)
-      loginUrl.searchParams.set("returnTo", request.nextUrl.pathname)
+      // With its query, so an alert's link (/admin/calendar?booking=…) still opens its booking after signing in
+      loginUrl.searchParams.set("returnTo", request.nextUrl.pathname + request.nextUrl.search)
       return NextResponse.redirect(loginUrl)
     }
   }

@@ -102,3 +102,24 @@ CREATE TABLE IF NOT EXISTS notifications (
 );
 
 CREATE INDEX IF NOT EXISTS notifications_created_at ON notifications (created_at DESC);
+-- The day a notification is about; "{day}" in its title or body is said
+-- relative to today when shown ("Check-in tomorrow"). Null: no "{day}".
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS day date;
+
+-- Devices that get the admin's notifications as phone/desktop push alerts:
+-- one row per browser that said yes, as its push service gave it.
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+    endpoint   text PRIMARY KEY,
+    p256dh     text NOT NULL,
+    auth       text NOT NULL,
+    user_agent text NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- App-wide settings made by the app itself. key 'vapid': the push keys
+-- ({ publicKey, privateKey }), made once on first use and never changed, since
+-- every subscription is tied to the public key.
+CREATE TABLE IF NOT EXISTS app_settings (
+    key   text PRIMARY KEY,
+    value jsonb NOT NULL
+);

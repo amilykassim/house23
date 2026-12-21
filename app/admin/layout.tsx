@@ -58,6 +58,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
     return (
         <div className={`${jakarta.variable} admin-motion font-sans min-h-screen bg-background text-foreground flex flex-col`}>
+            {/* The back office as a Home Screen app, which iPhones need for push alerts (React puts these in <head>) */}
+            <link rel="manifest" href="/manifest-admin.webmanifest" />
+            <meta name="apple-mobile-web-app-capable" content="yes" />
+            <meta name="mobile-web-app-capable" content="yes" />
+            <meta name="apple-mobile-web-app-title" content="Velstays" />
             {/* Header — matches website header design */}
             <header
                 className={`fixed top-0 left-0 right-0 z-50 border-b border-[#EBEBEB] bg-background/90 transition-all duration-300 ${scrolled ? "backdrop-blur-lg" : "backdrop-blur-md"}`}

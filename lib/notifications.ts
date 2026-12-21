@@ -22,6 +22,8 @@ export interface NotificationDraft {
     title: string
     body: string
     href: string
+    /** The day the notification is about: "{day}" in the title or body is said relative to today when shown */
+    day?: string
 }
 
 /** A saved notification, as the bell shows it. */
@@ -31,6 +33,8 @@ export interface AdminNotification {
     title: string
     body: string
     href: string
+    /** See NotificationDraft.day; null when the words carry no "{day}" */
+    day: string | null
     createdAt: string
     read: boolean
 }
@@ -44,18 +48,36 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
 
 export const houseName = (slug: string) => houses.find((h) => h.slug === slug)?.name ?? slug
 
-/** "24–27 Dec", "31 Dec – 2 Jan" for a stay from `checkIn` to `checkOut`. */
-export function stayRange(checkIn: string, checkOut: string): string {
-    const a = parts(checkIn)
-    const b = parts(checkOut)
-    if (a.y === b.y && a.m === b.m) return `${a.d}–${b.d} ${MONTHS[b.m]}`
-    return `${a.d} ${MONTHS[a.m]} – ${b.d} ${MONTHS[b.m]}`
-}
-
 /** "Tue 22 Dec" */
 export function dayName(key: string): string {
     const { y, m, d } = parts(key)
     return `${WEEKDAYS[new Date(Date.UTC(y, m, d)).getUTCDay()]} ${d} ${MONTHS[m]}`
+}
+
+const FULL_WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+const dayNumber = (key: string) => Math.round(Date.parse(`${key}T00:00:00Z`) / 86_400_000)
+
+/**
+ * A day as people say it, from `today`: "today", "tomorrow", "yesterday",
+ * "Thursday" within the week ahead, "next Mon 28 Dec" the week after,
+ * otherwise "Mon 4 Jan".
+ */
+export function relativeDay(key: string, today: string): string {
+    const diff = dayNumber(key) - dayNumber(today)
+    if (diff === 0) return "today"
+    if (diff === 1) return "tomorrow"
+    if (diff === -1) return "yesterday"
+    const { y, m, d } = parts(key)
+    if (diff >= 2 && diff <= 6) return FULL_WEEKDAYS[new Date(Date.UTC(y, m, d)).getUTCDay()]
+    if (diff >= 7 && diff <= 13) return `next ${dayName(key)}`
+    return dayName(key)
+}
+
+/** A notification's title and body with "{day}" said relative to `today`. */
+export function wording(n: { title: string; body: string; day?: string | null }, today: string): { title: string; body: string } {
+    if (!n.day) return { title: n.title, body: n.body }
+    const word = relativeDay(n.day, today)
+    return { title: n.title.split("{day}").join(word), body: n.body.split("{day}").join(word) }
 }
 
 /** The day in Kigali as "yyyy-MM-dd": the houses' own day, whatever the server's clock. */
@@ -101,7 +123,7 @@ export const CALENDAR_TARGET_EVENT = "velstays:calendar-target"
 
 /** A guest booked on the website: the booking waits for the admin. */
 export function bookingRequestNotice(b: { id: string; house: string; guestName: string; checkIn: string; checkOut: string; nights: number; totalRwf: number }): NotificationDraft {
-    const bits = [b.guestName, stayRange(b.checkIn, b.checkOut), plural(b.nights, "night")]
+    const bits = [b.guestName, "from {day}", plural(b.nights, "night")]
     if (b.totalRwf > 0) bits.push(formatRwf(b.totalRwf))
     return {
         key: `booking:${b.id}`,
@@ -109,6 +131,7 @@ export function bookingRequestNotice(b: { id: string; house: string; guestName: 
         title: `Booking request · ${houseName(b.house)}`,
         body: bits.join(" · "),
         href: calendarHref(b.id),
+        day: b.checkIn,
     }
 }
 
@@ -162,8 +185,9 @@ export function checkNotifications(input: CheckInput): NotificationDraft[] {
             key: `clash:${c.house}:${[c.first.id, c.second.id].sort().join("|")}`,
             kind: "airbnb-clash",
             title: `Double booking on ${houseName(c.house)}`,
-            body: `${stayRange(c.from, c.to)} · ${withAirbnb ? "overlaps an Airbnb reservation" : "two bookings share these nights"}`,
+            body: `From {day} · ${plural(c.nights, "night")} · ${withAirbnb ? "overlaps an Airbnb reservation" : "two bookings share these nights"}`,
             href: website ? calendarHref(website.id) : houseHref(c.house),
+            day: c.from,
         })
     }
 
@@ -196,18 +220,20 @@ export function checkNotifications(input: CheckInput): NotificationDraft[] {
             out.push({
                 key: `check-in:${s.id}:${s.checkIn}`,
                 kind: "check-in",
-                title: `Check-in ${dayName(s.checkIn)} · ${houseName(s.house)}`,
+                title: `Check-in {day} · ${houseName(s.house)}`,
                 body: bits.join(" · "),
                 href,
+                day: s.checkIn,
             })
         }
         if (s.checkOut === today || s.checkOut === tomorrow) {
             out.push({
                 key: `check-out:${s.id}:${s.checkOut}`,
                 kind: "check-out",
-                title: `Check-out ${dayName(s.checkOut)} · ${houseName(s.house)}`,
+                title: `Check-out {day} · ${houseName(s.house)}`,
                 body: `${who(s)} · ${plural(nights, "night")}`,
                 href,
+                day: s.checkOut,
             })
         }
     }
