@@ -3,6 +3,7 @@ import type { Booking } from "@/app/api/bookings/route"
 import type { GuideAccessEntry } from "@/app/api/guide-access/route"
 import type { Expense } from "@/lib/expenses"
 import type { PersonalExpense, StipendMonth } from "@/lib/personal"
+import type { AdminNotification, NotificationDraft } from "@/lib/notifications"
 
 // All reads and writes of app data. Every function takes an optional `tx` so
 // it can join a transaction (see `transaction` in lib/db.ts).
@@ -406,4 +407,53 @@ export async function setHouseSetting(key: HouseSettingKey, house: string, value
          ON CONFLICT (key, house) DO UPDATE SET value = EXCLUDED.value`,
         [key, house, JSON.stringify(value)]
     )
+}
+
+// ── Notifications ─────────────────────────────────────────────
+
+/**
+ * Save notifications. One whose key is already saved is left as it is (read
+ * or not), so telling the same event twice saves it once. Returns how many
+ * were new.
+ */
+export async function addNotifications(drafts: NotificationDraft[], tx: Db = db): Promise<number> {
+    let added = 0
+    for (const n of drafts) {
+        const { rowCount } = await tx.query(
+            `INSERT INTO notifications (key, kind, title, body, href) VALUES ($1, $2, $3, $4, $5)
+             ON CONFLICT (key) DO NOTHING`,
+            [n.key, n.kind, n.title, n.body, n.href]
+        )
+        added += rowCount ?? 0
+    }
+    return added
+}
+
+/** The newest notifications, and how many of all are unread. */
+export async function listNotifications(limit = 30, tx: Db = db): Promise<{ notifications: AdminNotification[]; unread: number }> {
+    const { rows } = await tx.query(
+        `SELECT id, kind, title, body, href, created_at AS "createdAt", read_at IS NOT NULL AS read
+         FROM notifications ORDER BY created_at DESC, id DESC LIMIT $1`,
+        [limit]
+    )
+    const count = await tx.query(`SELECT count(*)::int AS n FROM notifications WHERE read_at IS NULL`)
+    return {
+        notifications: rows.map((r) => ({ ...r, id: Number(r.id), createdAt: r.createdAt.toISOString() })),
+        unread: count.rows[0].n,
+    }
+}
+
+/** Mark these notifications read, or all of them. Ones already read keep their time. Returns how many changed. */
+export async function markNotificationsRead(ids: number[] | "all", tx: Db = db): Promise<number> {
+    const { rowCount } =
+        ids === "all"
+            ? await tx.query(`UPDATE notifications SET read_at = now() WHERE read_at IS NULL`)
+            : await tx.query(`UPDATE notifications SET read_at = now() WHERE read_at IS NULL AND id = ANY($1::bigint[])`, [ids])
+    return rowCount ?? 0
+}
+
+/** Forget notifications older than `days`. */
+export async function pruneNotifications(days: number, tx: Db = db): Promise<number> {
+    const { rowCount } = await tx.query(`DELETE FROM notifications WHERE created_at < now() - make_interval(days => $1::int)`, [days])
+    return rowCount ?? 0
 }

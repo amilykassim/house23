@@ -86,3 +86,19 @@ CREATE TABLE IF NOT EXISTS stipend_months (
     month      text PRIMARY KEY CHECK (month ~ '^\d{4}-(0[1-9]|1[0-2])$'), -- "yyyy-MM"
     amount_rwf integer NOT NULL CHECK (amount_rwf >= 0)
 );
+
+-- The admin's in-app notifications (the bell in the back office header).
+-- `key` names what a notification is about, so the same event never makes
+-- two: "booking:BK-023", "expense:PW-<id>", "clash:...", "check-in:...".
+CREATE TABLE IF NOT EXISTS notifications (
+    id         bigserial PRIMARY KEY,
+    key        text NOT NULL UNIQUE,
+    kind       text NOT NULL CHECK (kind IN ('booking-request', 'airbnb-clash', 'feed-silent', 'check-in', 'check-out', 'expense')),
+    title      text NOT NULL,
+    body       text NOT NULL DEFAULT '',
+    href       text NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    read_at    timestamptz
+);
+
+CREATE INDEX IF NOT EXISTS notifications_created_at ON notifications (created_at DESC);

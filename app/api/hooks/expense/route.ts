@@ -5,6 +5,8 @@ import { deleteExpensesByPrefix, insertExpense } from "@/lib/store"
 import { houses } from "@/lib/houses"
 import { ALL_HOUSES, EXPENSE_CATEGORIES, splitEvenly, type ExpenseCategory } from "@/lib/expenses"
 import { hasHookKey, hookNoDatabase, hookNotFound } from "@/lib/hook-auth"
+import { notify } from "@/lib/notify"
+import { expenseNotice } from "@/lib/notifications"
 
 export const dynamic = "force-dynamic"
 
@@ -84,6 +86,9 @@ export async function POST(request: NextRequest) {
         console.error("[hooks/expense POST]", error)
         return NextResponse.json({ ok: false, error: "The expense could not be saved" }, { status: 500 })
     }
+
+    // The bell in the back office: once per Pennywise expense, not on each re-send; never fails the hook
+    await notify(expenseNotice(parsed))
 
     return NextResponse.json({ ok: true, id: parsed.id })
 }

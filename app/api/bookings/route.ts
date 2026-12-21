@@ -26,6 +26,8 @@ import { USD_TO_RWF } from "@/lib/currency"
 import { planStayChange } from "@/lib/booking-dates"
 import { isLinked, readHouseLinks } from "@/lib/airbnb-merge"
 import { cleanNote, NOTE_MAX } from "@/lib/booking-note"
+import { notify } from "@/lib/notify"
+import { bookingRequestNotice } from "@/lib/notifications"
 
 export const dynamic = "force-dynamic"
 
@@ -315,6 +317,8 @@ export async function POST(request: NextRequest) {
         sendBookingAcknowledgment(emailData).catch(() => { })
     }
     sendAdminNewBookingNotification(emailData).catch(() => { })
+    // The bell in the back office; never fails the booking (lib/notify.ts)
+    await notify(bookingRequestNotice(newBooking))
 
     return NextResponse.json({ booking: newBooking }, { status: 201 })
 }

@@ -7,6 +7,7 @@ import localFont from "next/font/local"
 import { motion } from "motion/react"
 import { preventIOSAutoZoom } from "@/lib/ios-zoom"
 import { SyncOnAirbnbSheet } from "@/components/airbnb-sync"
+import { NotificationBell } from "@/components/admin-notifications"
 
 // The back office uses its own face; overriding --font-sans re-points every
 // font utility inside the admin shell. The file is self-hosted so the build
@@ -131,11 +132,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                             })}
                         </nav>
 
-                        {/* Right actions */}
-                        <div className="hidden md:flex items-center gap-4">
+                        {/* Right actions: the bell on every screen (on a phone it covers the end of the
+                            pill row's padding, so it gets the header's own white); the website link on wide screens (between md and lg the bell takes its room) */}
+                        <div className="relative z-10 shrink-0 flex items-center gap-4 pl-2 md:pl-0 bg-background md:bg-transparent">
+                            <NotificationBell />
                             <Link
                                 href="/"
-                                className="text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
+                                className="hidden lg:inline text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
                             >
                                 Website
                             </Link>

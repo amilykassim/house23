@@ -49,6 +49,7 @@ import { AirbnbGuestForm } from "@/components/airbnb-guest-form"
 import { AirbnbLinkedRow, StayBadges, StayDatesCard } from "@/components/stay-summary"
 import { feedSilence } from "@/lib/airbnb-feed-health"
 import { FeedSilenceBanner } from "@/components/airbnb-sync"
+import { CALENDAR_TARGET_EVENT, readCalendarTarget } from "@/lib/notifications"
 
 const BOTH = "both"
 const HOUSES = houses.map((h) => h.slug)
@@ -312,6 +313,41 @@ export default function AdminCalendarPage() {
         // On a phone the stay opens in a sheet from the bottom (no card to decide on first)
         else setSheetOpen(true)
     }
+
+    // Opened from a notification (the bell's link, or its event when the Calendar is already
+    // open): one house, or one booking, read afresh first so a booking just made is there
+    const [target, setTarget] = useState<string | null>(null)
+    useEffect(() => {
+        const take = async (search: string) => {
+            const t = readCalendarTarget(search, HOUSES)
+            if (!t) return
+            window.history.replaceState(null, "", window.location.pathname)
+            if ("view" in t) {
+                pickView(t.view)
+                return
+            }
+            forgetBookings()
+            const list = await loadBookings<Booking>().catch(() => null)
+            if (list) setBookings(list)
+            setTarget(t.booking)
+        }
+        void take(window.location.search)
+        const onTarget = (e: Event) => void take(String((e as CustomEvent).detail ?? ""))
+        window.addEventListener(CALENDAR_TARGET_EVENT, onTarget)
+        return () => window.removeEventListener(CALENDAR_TARGET_EVENT, onTarget)
+    }, [])
+    // Once the calendars are in, the booking is picked like a tap on it
+    useEffect(() => {
+        if (!target || loading) return
+        setTarget(null)
+        const stay = allStays.find((s) => s.id === target)
+        if (!stay) {
+            toast("That booking isn't on the calendar any more", { description: "It may have been cancelled or deleted." })
+            return
+        }
+        showStay(stay)
+        pickStay(stay)
+    }, [target, loading, allStays])
 
     // --- New booking ---
 
