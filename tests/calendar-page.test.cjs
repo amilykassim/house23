@@ -258,9 +258,17 @@ test("admin pages hide scrollbars; the public site keeps its own", () => {
 test("phones: Coming up sits between the month and Airbnb sync; wider screens keep it below both columns", () => {
     const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
     assert.ok(page.includes('<div className="flex flex-wrap gap-6 items-start max-md:contents">'))
-    assert.ok(page.includes('className="m-rise flex-[999_1_640px] min-w-0 flex flex-col gap-6 max-md:order-1"'))
+    assert.ok(page.includes('className="m-rise flex-[999_1_640px] min-w-0 flex flex-col gap-6 max-md:order-1 max-md:basis-auto"'))
     assert.ok(page.includes('<div className="max-md:order-2">'))
-    assert.ok(page.includes('className="m-rise flex-[1_1_340px] min-w-0 flex flex-col gap-6 max-md:order-3"'))
+    assert.ok(page.includes('className="m-rise flex-[1_1_340px] min-w-0 flex flex-col gap-6 max-md:order-3 max-md:basis-auto"'))
+})
+
+test("phones: the stacked columns hug their cards, so no empty gap is left under Airbnb sync; desktop widths unchanged", () => {
+    const page = require("fs").readFileSync(require("path").join(__dirname, "../app/admin/calendar/page.tsx"), "utf8")
+    const cols = [...page.matchAll(/className="m-rise (flex-\[[^\]]+\])[^"]*"/g)].map((m) => m[0])
+    assert.equal(cols.length, 2)
+    for (const c of cols) assert.ok(c.includes(" max-md:basis-auto"), c)
+    assert.ok(cols[0].includes("flex-[999_1_640px]") && cols[1].includes("flex-[1_1_340px]"), "desktop flex sizes kept")
 })
 
 test("one house switch, always floating under the top bar, on every screen; the page starts below it", () => {

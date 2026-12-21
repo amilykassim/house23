@@ -537,8 +537,10 @@ export default function AdminCalendarPage() {
             </div>
 
             {/* On a phone the row dissolves so Coming up can sit between the month and Airbnb sync */}
+            {/* There the columns stack in one flex column, where their desktop widths (640px, 340px) would
+                become minimum heights and leave a gap under Airbnb sync: basis-auto makes them hug their cards */}
             <div className="flex flex-wrap gap-6 items-start max-md:contents">
-                <div {...rise(1)} className="m-rise flex-[999_1_640px] min-w-0 flex flex-col gap-6 max-md:order-1">
+                <div {...rise(1)} className="m-rise flex-[999_1_640px] min-w-0 flex flex-col gap-6 max-md:order-1 max-md:basis-auto">
                     {/* The month */}
                     <section aria-label="Month calendar" className={`${CARD} p-3.5 sm:px-6 sm:py-5 flex flex-col gap-3`}>
                         <div className="flex flex-col gap-0.5">
@@ -626,7 +628,7 @@ export default function AdminCalendarPage() {
                     </section>
                 </div>
 
-                <div {...rise(2)} className="m-rise flex-[1_1_340px] min-w-0 flex flex-col gap-6 max-md:order-3">
+                <div {...rise(2)} className="m-rise flex-[1_1_340px] min-w-0 flex flex-col gap-6 max-md:order-3 max-md:basis-auto">
                     {/* On a phone the stay opens in the sheet below instead */}
                     <div className="hidden md:block">{stayPanel(false)}</div>
 
