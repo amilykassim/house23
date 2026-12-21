@@ -216,6 +216,12 @@ export default function AdminCalendarPage() {
     const actions = useBookingActions(bookings, setBookings, {
         onChanged: () => void loadBlocked(),
         onDeleted: () => setModalBooking(null),
+        // Saved, accepted or cancelled with nights changing on Airbnb: the booking's sheet (and the
+        // picked stay's on a phone) gives way, so the Sync on Airbnb sheet comes straight up
+        onSyncAsked: () => {
+            closeBooking()
+            setSheetOpen(false)
+        },
     })
 
     // --- What the month shows ---

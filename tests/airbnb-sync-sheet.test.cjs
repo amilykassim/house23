@@ -116,10 +116,10 @@ const base = {
     id: "VS-TEST1", house: "house-22", houseName: "House 22", guestName: "Guest", guestEmail: "", guestPhone: "",
     checkIn: "2099-03-12", checkOut: "2099-03-14", nights: 2, guests: 2, total: 100, totalRwf: 150000, status: "confirmed",
 }
-function hookWith(list = [base]) {
+function hookWith(list = [base], options = {}) {
     let actions
     function Probe() {
-        actions = useBookingActions(list, () => {}, {})
+        actions = useBookingActions(list, () => {}, options)
         return null
     }
     renderToStaticMarkup(React.createElement(Probe))
@@ -182,9 +182,95 @@ test("delete: a confirmed upcoming booking asks; a pending one, or a refused del
     assert.equal(sync.syncOnAirbnbAsked(), false)
 })
 
-test("control: a status change doesn't ask (not part of this change)", async () => {
+// --- Status changes: accepting (and cancelling) a booking changes its nights on Airbnb ---
+
+async function statusChange(booking, status, ok = true) {
+    sync.dismissSyncOnAirbnb()
+    fakeFetch({ success: ok }, ok)
+    const closed = []
+    await hookWith([booking], { onSyncAsked: (id) => closed.push(id) }).handleStatusChange(booking.id, status)
+    await flush()
+    return { asked: sync.syncOnAirbnbAsked(), house: sync.syncOnAirbnbHouse(), closed }
+}
+
+test("accepting an upcoming pending booking asks, for its house, and tells the page to close the booking", async () => {
+    const pending = { ...base, house: "house-23", status: "pending" }
+    const r = await statusChange(pending, "confirmed")
+    assert.equal(r.asked, true)
+    assert.equal(r.house, "house-23")
+    assert.deepEqual(r.closed, [pending.id])
+})
+
+test("cancelling a confirmed upcoming booking asks (its nights open on Airbnb), and so does confirming it again", async () => {
+    const cancelled = await statusChange(base, "cancelled")
+    assert.equal(cancelled.asked, true)
+    assert.deepEqual(cancelled.closed, [base.id])
+    assert.equal((await statusChange({ ...base, status: "cancelled" }, "confirmed")).asked, true)
+})
+
+test("control: rejecting a pending booking, a past stay, or a refused change doesn't ask or close anything", async () => {
+    for (const r of [
+        await statusChange({ ...base, status: "pending" }, "cancelled"),
+        await statusChange({ ...base, checkIn: "2000-01-01", checkOut: "2000-01-03", status: "pending" }, "confirmed"),
+        await statusChange({ ...base, status: "pending" }, "confirmed", false),
+    ]) {
+        assert.equal(r.asked, false)
+        assert.deepEqual(r.closed, [])
+    }
+})
+
+test("control: a booking not in the list doesn't ask", async () => {
+    sync.dismissSyncOnAirbnb()
     fakeFetch({ success: true })
-    await hookWith().handleStatusChange(base.id, "cancelled")
+    await hookWith([]).handleStatusChange("VS-NOPE", "confirmed")
     await flush()
     assert.equal(sync.syncOnAirbnbAsked(), false)
+})
+
+// --- Save changes: the sync sheet takes the booking sheet's place ---
+
+test("a saved edit that moves the dates tells the page to close the booking; a details-only edit doesn't (back to the receipt)", async () => {
+    const closed = []
+    const moved = { ...base, checkOut: "2099-03-15" }
+    fakeFetch({ booking: moved })
+    await hookWith([base], { onSyncAsked: (id) => closed.push(id) }).saveEdit(base, { ...details, stay: { checkIn: moved.checkIn, checkOut: moved.checkOut, totalRwf: 1, guests: 2 } })
+    assert.deepEqual(closed, [base.id])
+
+    sync.dismissSyncOnAirbnb()
+    fakeFetch({ booking: { ...base, guestName: "New" } })
+    await hookWith([base], { onSyncAsked: (id) => closed.push(id) }).saveEdit(base, details)
+    assert.deepEqual(closed, [base.id])
+
+    fakeFetch({ error: "taken" }, false)
+    await hookWith([base], { onSyncAsked: (id) => closed.push(id) }).saveEdit(base, { ...details, stay: { checkIn: base.checkIn, checkOut: "2099-03-20", totalRwf: 1, guests: 2 } })
+    assert.deepEqual(closed, [base.id])
+})
+
+test("the Calendar closes the booking and the picked stay's sheet when the sync sheet is asked for", () => {
+    const src = read("app/admin/calendar/page.tsx")
+    const at = src.indexOf("onSyncAsked: () => {")
+    assert.ok(at > 0)
+    const body = src.slice(at, src.indexOf("},", at))
+    assert.ok(body.includes("closeBooking()") && body.includes("setSheetOpen(false)"))
+})
+
+test("the dashboard's Accept and Undo Accept ask, from the booking with its new status", () => {
+    const src = read("app/admin/page.tsx")
+    assert.ok(src.includes('import { askToSyncOnAirbnb } from "@/components/airbnb-sync"'))
+    const at = src.indexOf("const handleReview")
+    const ok = src.indexOf("if (res.ok)", at)
+    const ask = src.indexOf('if (booking && changesAirbnbNights(booking, { ...booking, status: action }, format(new Date(), "yyyy-MM-dd"))) askToSyncOnAirbnb(booking.house)', at)
+    assert.ok(ok > at && ask > ok && ask < src.indexOf("} catch", at))
+})
+
+test("deleting a confirmed upcoming booking tells the page to close the booking; a pending one doesn't", async () => {
+    const closed = []
+    fakeFetch({})
+    await hookWith([base], { onSyncAsked: (id) => closed.push(id) }).handleDelete(base.id)
+    await flush()
+    assert.deepEqual(closed, [base.id])
+    const pending = { ...base, id: "VS-TEST2", status: "pending" }
+    await hookWith([pending], { onSyncAsked: (id) => closed.push(id) }).handleDelete(pending.id)
+    await flush()
+    assert.deepEqual(closed, [base.id])
 })

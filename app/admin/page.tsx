@@ -16,6 +16,8 @@ import { readSavedAfterPersonal, resolveAfterPersonal } from "@/lib/personal-vie
 import { houseColor } from "@/components/earnings-insights"
 import { BUTTON_DARK, BUTTON_OUTLINE, ConfirmPanel, Fold, RejectPanel, StatusPill } from "@/components/admin-booking-review"
 import { Skeleton, rise, useCountUp, useGrown } from "@/components/admin-motion"
+import { askToSyncOnAirbnb } from "@/components/airbnb-sync"
+import { changesAirbnbNights } from "@/lib/airbnb-feed-health"
 import { AnimatePresence, motion } from "motion/react"
 
 interface Booking {
@@ -101,6 +103,8 @@ export default function AdminDashboardPage() {
                 setBookings((prev) =>
                     prev.map((b) => (b.id === id ? { ...b, status: action } : b))
                 )
+                // Accepted (or the accept undone): its nights close or open on Airbnb, so bring up Sync on Airbnb
+                if (booking && changesAirbnbNights(booking, { ...booking, status: action }, format(new Date(), "yyyy-MM-dd"))) askToSyncOnAirbnb(booking.house)
                 setTimeout(() => {
                     if (action === "confirmed") {
                         toast("Booking Confirmed!", {
