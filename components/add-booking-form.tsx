@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { addDays, differenceInCalendarDays, parseISO } from "date-fns"
-import { Check, Loader2, Minus, Plus, TriangleAlert } from "lucide-react"
+import { Check, ChevronDown, Loader2, Minus, Plus, TriangleAlert } from "lucide-react"
 import { toast } from "sonner"
 import { houses } from "@/lib/houses"
 import { SegmentedControl } from "@/components/segmented-control"
@@ -17,12 +17,18 @@ import { changesAirbnbNights } from "@/lib/airbnb-feed-health"
 
 // Recording a booking by hand, in a modal on the Calendar. Moved here from the
 // Add booking page (app/admin/add), with a note added: confirmed at once,
-// its nights blocked, no email to anyone.
+// its nights blocked. Phone, email, free nights and the note wait behind
+// "More details"; with an email in, "Email the guest" (on by default) sends
+// them the confirmation when the booking is saved.
 
 type CheckState = "checking" | "ok" | "failed"
 
 const DEFAULT_GUESTS = 2
 const MAX_GUESTS = 20
+// The server's limits and check (app/api/bookings/route.ts)
+const PHONE_MAX = 40
+const EMAIL_MAX = 200
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const BOX = "min-w-0 rounded-xl border border-[#B0B0B0] bg-card px-3 py-2"
 const FOCUS = "focus-within:border-foreground focus-within:ring-1 focus-within:ring-foreground"
 const LABEL = "text-xs font-semibold text-muted-foreground"
@@ -43,6 +49,8 @@ interface SavedBooking {
     website: CheckState
     // Are they in the calendar feed that Airbnb imports?
     airbnbFeed: CheckState
+    // The confirmation email to the guest, when one was asked for
+    guestEmail: { to: string; outcome: "sent" | "failed" } | null
 }
 
 export function AddBookingForm({
@@ -76,6 +84,12 @@ export function AddBookingForm({
     // Nights of the stay given for free; at least one night stays paid
     const [freeNights, setFreeNights] = useState(0)
     const [note, setNote] = useState("")
+    const [phone, setPhone] = useState("")
+    const [email, setEmail] = useState("")
+    // Send the guest their confirmation on save (only offered with an email)
+    const [emailGuest, setEmailGuest] = useState(true)
+    // Phone, email, free nights and note start folded away
+    const [moreOpen, setMoreOpen] = useState(false)
     const [saving, setSaving] = useState(false)
     // Bumped to start the date cards afresh
     const [pickerKey, setPickerKey] = useState(0)
@@ -88,7 +102,19 @@ export function AddBookingForm({
     const paidNights = nights - free
     const setPriceRwf = paidNights * ADMIN_NIGHTLY_PRICE_RWF
     const paid = Number(amount)
-    const canSave = nights > 0 && paid > 0 && !saving
+    const emailTrimmed = email.trim()
+    const emailOk = emailTrimmed === "" || EMAIL_RE.test(emailTrimmed)
+    // The switch shows once a usable email is typed
+    const canEmail = emailTrimmed !== "" && emailOk
+    const willEmail = canEmail && emailGuest
+    const canSave = nights > 0 && paid > 0 && emailOk && !saving
+    // What "More details" holds, said on the row while it is folded
+    const filled = [
+        phone.trim() && "Phone",
+        emailTrimmed && "Email",
+        free > 0 && `${free} free night${free === 1 ? "" : "s"}`,
+        note.trim() && "Note",
+    ].filter(Boolean)
 
     const pickHouse = (slug: string) => {
         setHouse(slug)
@@ -128,6 +154,9 @@ export function AddBookingForm({
                     checkIn,
                     checkOut,
                     guestName: guestName.trim(),
+                    guestPhone: phone.trim(),
+                    guestEmail: emailTrimmed,
+                    emailGuest: willEmail,
                     guests,
                     freeNights: free,
                     totalRwf: paid,
@@ -143,7 +172,10 @@ export function AddBookingForm({
             }
             if (!res.ok) throw new Error("Request failed")
             forgetBookings()
-            const { booking } = (await res.json()) as { booking: Booking }
+            const { booking, guestEmail: emailOutcome } = (await res.json()) as {
+                booking: Booking
+                guestEmail?: "sent" | "failed" | "not-asked"
+            }
             onSaved(booking)
             const today = dayKey(new Date())
             if (changesAirbnbNights(null, booking, today)) askToSyncOnAirbnb(booking.house)
@@ -158,6 +190,8 @@ export function AddBookingForm({
                 upcoming,
                 website: "checking",
                 airbnbFeed: "checking",
+                guestEmail:
+                    emailOutcome === "sent" || emailOutcome === "failed" ? { to: booking.guestEmail, outcome: emailOutcome } : null,
             })
             if (upcoming.length > 0) verifyBlocked(booking.id, house, upcoming)
         } catch {
@@ -235,32 +269,23 @@ export function AddBookingForm({
                         lessLabel="One guest fewer"
                         moreLabel="One guest more"
                     />
-                    <Stepper
-                        label="Free nights"
-                        value={free === 0 ? "None" : String(free)}
-                        onLess={() => setFreeNights(Math.max(0, free - 1))}
-                        onMore={() => setFreeNights(Math.min(maxFree, free + 1))}
-                        lessDisabled={free <= 0}
-                        moreDisabled={free >= maxFree}
-                        lessLabel="One free night fewer"
-                        moreLabel="One free night more"
-                    />
-                    <label className={`${BOX} flex flex-col ${FOCUS}`}>
-                        <span className={LABEL}>Amount paid</span>
-                        <span className="flex items-baseline gap-1">
-                            <input
-                                type="number"
-                                min="0"
-                                inputMode="numeric"
-                                value={amount}
-                                onChange={(e) => setAmount(e.target.value)}
-                                placeholder="0"
-                                className={`${VALUE} w-full min-w-0 bg-transparent font-semibold placeholder:text-[#B0B0B0] outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
-                            />
-                            <span className="shrink-0 text-xs text-muted-foreground">RWF</span>
-                        </span>
-                    </label>
                 </div>
+
+                <label className={`${BOX} flex flex-col ${FOCUS}`}>
+                    <span className={LABEL}>Amount paid</span>
+                    <span className="flex items-baseline gap-1">
+                        <input
+                            type="number"
+                            min="0"
+                            inputMode="numeric"
+                            value={amount}
+                            onChange={(e) => setAmount(e.target.value)}
+                            placeholder="0"
+                            className={`${VALUE} w-full min-w-0 bg-transparent font-semibold placeholder:text-[#B0B0B0] outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`}
+                        />
+                        <span className="shrink-0 text-xs text-muted-foreground">RWF</span>
+                    </span>
+                </label>
 
                 <button
                     type="button"
@@ -271,17 +296,103 @@ export function AddBookingForm({
                     {nights > 0 ? `Use the set price · ${paidNights} × ${ADMIN_NIGHTLY_PRICE_RWF.toLocaleString("en-US")} RWF` : "Pick the dates to see the set price"}
                 </button>
 
-                <label className={`${BOX} flex flex-col ${FOCUS}`}>
-                    <span className={LABEL}>Note · only you see it</span>
-                    <textarea
-                        value={note}
-                        onChange={(e) => setNote(e.target.value)}
-                        maxLength={NOTE_MAX}
-                        rows={1}
-                        placeholder="Optional"
-                        className={`${VALUE} w-full resize-y bg-transparent placeholder:text-[#B0B0B0] outline-none`}
+                <button
+                    type="button"
+                    onClick={() => setMoreOpen((o) => !o)}
+                    aria-expanded={moreOpen}
+                    aria-controls="new-booking-more"
+                    className="min-h-[52px] flex items-center justify-between gap-3 border-y border-[#EBEBEB] text-left"
+                >
+                    <span className="min-w-0 flex flex-col">
+                        <span className="text-[15px] font-semibold text-foreground">More details</span>
+                        {!moreOpen && (
+                            <span className="truncate text-[13px] text-muted-foreground">
+                                {filled.length > 0 ? filled.join(" · ") : "Phone, email, free nights, note"}
+                            </span>
+                        )}
+                    </span>
+                    <ChevronDown
+                        className={`h-[18px] w-[18px] shrink-0 text-foreground transition-transform duration-200 motion-reduce:transition-none ${moreOpen ? "rotate-180" : ""}`}
                     />
-                </label>
+                </button>
+
+                <div
+                    id="new-booking-more"
+                    hidden={!moreOpen}
+                    className="flex flex-col gap-2 animate-in fade-in slide-in-from-top-1 duration-200 motion-reduce:animate-none"
+                >
+                    <div className="grid grid-cols-2 gap-2">
+                        <label className={`${BOX} flex flex-col ${FOCUS}`}>
+                            <span className={LABEL}>Phone</span>
+                            <input
+                                type="tel"
+                                value={phone}
+                                onChange={(e) => setPhone(e.target.value)}
+                                placeholder="Optional"
+                                autoComplete="off"
+                                inputMode="tel"
+                                maxLength={PHONE_MAX}
+                                className={`${VALUE} w-full min-w-0 bg-transparent placeholder:text-[#B0B0B0] outline-none`}
+                            />
+                        </label>
+                        <label className={`${emailOk ? BOX : BOX.replace("border-[#B0B0B0]", "border-[#C13515]")} flex flex-col ${FOCUS}`}>
+                            <span className={LABEL}>{emailOk ? "Email" : "Email · check it"}</span>
+                            <input
+                                type="email"
+                                value={email}
+                                onChange={(e) => setEmail(e.target.value)}
+                                placeholder="Optional"
+                                autoComplete="off"
+                                inputMode="email"
+                                maxLength={EMAIL_MAX}
+                                aria-invalid={!emailOk}
+                                className={`${VALUE} w-full min-w-0 bg-transparent placeholder:text-[#B0B0B0] outline-none`}
+                            />
+                        </label>
+                        <Stepper
+                            label="Free nights"
+                            value={free === 0 ? "None" : String(free)}
+                            onLess={() => setFreeNights(Math.max(0, free - 1))}
+                            onMore={() => setFreeNights(Math.min(maxFree, free + 1))}
+                            lessDisabled={free <= 0}
+                            moreDisabled={free >= maxFree}
+                            lessLabel="One free night fewer"
+                            moreLabel="One free night more"
+                        />
+                    </div>
+                    <label className={`${BOX} flex flex-col ${FOCUS}`}>
+                        <span className={LABEL}>Note · only you see it</span>
+                        <textarea
+                            value={note}
+                            onChange={(e) => setNote(e.target.value)}
+                            maxLength={NOTE_MAX}
+                            rows={1}
+                            placeholder="Optional"
+                            className={`${VALUE} w-full resize-y bg-transparent placeholder:text-[#B0B0B0] outline-none`}
+                        />
+                    </label>
+                </div>
+
+                {canEmail && (
+                    <div className="min-h-[52px] flex items-center justify-between gap-3 animate-in fade-in duration-200 motion-reduce:animate-none">
+                        <span className="min-w-0 flex flex-col">
+                            <span className="text-[15px] font-semibold text-foreground">Email the guest</span>
+                            <span className="truncate text-[13px] text-muted-foreground">Confirmation to {emailTrimmed}</span>
+                        </span>
+                        <button
+                            type="button"
+                            role="switch"
+                            aria-checked={emailGuest}
+                            aria-label="Email the guest their confirmation"
+                            onClick={() => setEmailGuest((on) => !on)}
+                            className={`relative h-[26px] w-11 shrink-0 rounded-full transition-colors duration-200 motion-reduce:transition-none ${emailGuest ? "bg-foreground" : "bg-[#DDDDDD]"}`}
+                        >
+                            <span
+                                className={`absolute top-[3px] left-[3px] h-5 w-5 rounded-full bg-white transition-transform duration-200 motion-reduce:transition-none ${emailGuest ? "translate-x-[18px]" : ""}`}
+                            />
+                        </button>
+                    </div>
+                )}
             </div>
 
             {/* Stays in view at the foot of the modal while the form scrolls */}
@@ -366,6 +477,17 @@ function SavedBookingReport({ saved }: { saved: SavedBooking }) {
                     <StatusIcon state="ok" />
                     <p>The booking is recorded as confirmed and counts in Insights.</p>
                 </div>
+                {saved.guestEmail && (
+                    <div className="flex gap-2.5 text-[15px] text-foreground">
+                        <StatusIcon state={saved.guestEmail.outcome === "sent" ? "ok" : "failed"} />
+                        <p>
+                            <span className="font-semibold">Email: </span>
+                            {saved.guestEmail.outcome === "sent"
+                                ? `the confirmation went to ${saved.guestEmail.to}.`
+                                : `couldn't send the confirmation to ${saved.guestEmail.to}. Send it from Emails.`}
+                        </p>
+                    </div>
+                )}
                 {count === 0 ? (
                     <div className="flex gap-2.5 text-[15px] text-foreground">
                         <StatusIcon state="ok" />

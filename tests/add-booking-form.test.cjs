@@ -123,3 +123,59 @@ test("Booking saved: no How to cross-check section; What happened and Done stay"
     assert.ok(src.includes("What happened"))
     assert.ok(src.includes("<SavedBookingReport saved={saved} />"))
 })
+
+// --- More details: phone, email, free nights and note start folded away ---
+
+test("More details: folded by default, with phone, email, free nights and note inside it", () => {
+    const html = form({ initialCheckIn: "2099-12-16", initialCheckOut: "2099-12-17" })
+    assert.match(html, /<button type="button" aria-expanded="false" aria-controls="new-booking-more"[^>]*>/)
+    assert.ok(html.includes("More details"))
+    assert.ok(html.includes("Phone, email, free nights, note"))
+    const region = html.slice(html.indexOf('id="new-booking-more"') - 5)
+    assert.match(region, /^<div id="new-booking-more" hidden=""/)
+    // All four live inside the folded part, nowhere above it
+    const above = html.slice(0, html.indexOf('id="new-booking-more"'))
+    for (const text of ['>Phone<', '>Email<', 'Free nights<', 'Note · only you see it', "<textarea"]) {
+        assert.ok(region.includes(text), text)
+        assert.ok(!above.includes(text), `${text} is not above More details`)
+    }
+    assert.ok(region.includes('type="tel"') && region.includes('maxLength="40"'))
+    assert.ok(region.includes('type="email"') && region.includes('maxLength="200"'))
+})
+
+test("More details: guest name, guests and amount stay out in the open", () => {
+    const html = form({ initialCheckIn: "2099-12-16", initialCheckOut: "2099-12-17" })
+    const above = html.slice(0, html.indexOf('id="new-booking-more"'))
+    for (const text of ["Guest name", "Guests", "Amount paid", "Use the set price"]) assert.ok(above.includes(text), text)
+})
+
+test("Email the guest: no switch until an email is typed", () => {
+    const html = form({ initialCheckIn: "2099-12-16", initialCheckOut: "2099-12-17" })
+    assert.ok(!html.includes('role="switch"'))
+    assert.ok(!html.includes("Email the guest"))
+})
+
+test("the form sends phone, email and emailGuest, and the email check matches the server's", () => {
+    const fs = require("fs")
+    const path = require("path")
+    const src = fs.readFileSync(path.join(__dirname, "../components/add-booking-form.tsx"), "utf8")
+    const route = fs.readFileSync(path.join(__dirname, "../app/api/bookings/route.ts"), "utf8")
+    assert.ok(src.includes("guestPhone: phone.trim(),"))
+    assert.ok(src.includes("guestEmail: emailTrimmed,"))
+    assert.ok(src.includes("emailGuest: willEmail,"))
+    // Only an email that passes is ever asked to be sent, and Save waits for a good one
+    assert.ok(src.includes("const willEmail = canEmail && emailGuest"))
+    assert.ok(src.includes("const canSave = nights > 0 && paid > 0 && emailOk && !saving"))
+    const re = (s) => s.match(/const EMAIL_RE = (\/.*\/)/)[1]
+    assert.equal(re(src), re(route))
+    for (const limit of ["PHONE_MAX = 40", "EMAIL_MAX = 200"]) assert.ok(src.includes(limit) && route.includes(limit), limit)
+    // Emailing is on once an email is in; the host can switch it off
+    assert.ok(src.includes("const [emailGuest, setEmailGuest] = useState(true)"))
+    assert.ok(src.includes("const [moreOpen, setMoreOpen] = useState(false)"))
+})
+
+test("Booking saved: says whether the confirmation email went", () => {
+    const src = require("fs").readFileSync(require("path").join(__dirname, "../components/add-booking-form.tsx"), "utf8")
+    assert.ok(src.includes("the confirmation went to ${saved.guestEmail.to}."))
+    assert.ok(src.includes("couldn't send the confirmation to ${saved.guestEmail.to}. Send it from Emails."))
+})

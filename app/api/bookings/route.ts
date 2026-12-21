@@ -113,7 +113,10 @@ function todayAndTomorrow(): [string, string] {
 }
 
 // Record a booking by hand from the admin panel: confirmed straight away,
-// dates blocked, no guest emails.
+// dates blocked. With a phone, its last four digits become the guest's House
+// Guide code, as when a booking is confirmed. The guest is emailed their
+// confirmation only when `emailGuest` is true and an email is given; the
+// answer's `guestEmail` says "sent", "failed" or "not-asked".
 async function createManualBooking(request: NextRequest, body: Record<string, unknown>) {
     if (!(await isAdminRequest(request))) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -139,6 +142,16 @@ async function createManualBooking(request: NextRequest, body: Record<string, un
     const note = body.note === undefined ? "" : cleanNote(body.note)
     if (note === null) {
         return NextResponse.json({ error: `The note can be at most ${NOTE_MAX} characters` }, { status: 400 })
+    }
+
+    // The guest's phone and email, both optional
+    const guestPhone = typeof body.guestPhone === "string" ? body.guestPhone.trim() : ""
+    const guestEmail = typeof body.guestEmail === "string" ? body.guestEmail.trim() : ""
+    if (guestPhone.length > PHONE_MAX) {
+        return NextResponse.json({ error: `The phone can be at most ${PHONE_MAX} characters` }, { status: 400 })
+    }
+    if (guestEmail && (guestEmail.length > EMAIL_MAX || !EMAIL_RE.test(guestEmail))) {
+        return NextResponse.json({ error: "That email doesn't look right" }, { status: 400 })
     }
 
     // At least one night is paid for
@@ -168,8 +181,8 @@ async function createManualBooking(request: NextRequest, body: Record<string, un
             house,
             houseName: typeof body.houseName === "string" && body.houseName ? body.houseName : house,
             guestName: typeof body.guestName === "string" && body.guestName ? body.guestName : "Added by hand",
-            guestEmail: "",
-            guestPhone: typeof body.guestPhone === "string" ? body.guestPhone : "",
+            guestEmail,
+            guestPhone,
             checkIn,
             checkOut,
             nights: stayDates.length,
@@ -187,10 +200,34 @@ async function createManualBooking(request: NextRequest, body: Record<string, un
             source: "manual",
         }, tx)
         await blockDates(house, stayDates, tx)
+        // Does nothing without a phone of 4+ digits, or when the code is taken
+        await addGuideAccessForBooking(booking, tx)
         return booking
     })
 
-    return NextResponse.json({ booking: newBooking }, { status: 201 })
+    // Sent after the booking is saved, and awaited so the form can say whether
+    // it went. A failed email never undoes the booking.
+    let emailOutcome: "sent" | "failed" | "not-asked" = "not-asked"
+    if (body.emailGuest === true && newBooking.guestEmail) {
+        const sent = await sendBookingConfirmation({
+            guestName: newBooking.guestName,
+            guestEmail: newBooking.guestEmail,
+            guestPhone: newBooking.guestPhone,
+            houseName: newBooking.houseName,
+            checkIn: newBooking.checkIn,
+            checkOut: newBooking.checkOut,
+            nights: newBooking.nights,
+            guests: newBooking.guests,
+            total: newBooking.total,
+            totalRwf: newBooking.totalRwf,
+            momoTransactionId: newBooking.momoTransactionId,
+            specialRequests: newBooking.specialRequests,
+            bookingId: newBooking.id,
+        })
+        emailOutcome = sent ? "sent" : "failed"
+    }
+
+    return NextResponse.json({ booking: newBooking, guestEmail: emailOutcome }, { status: 201 })
 }
 
 export async function POST(request: NextRequest) {
@@ -286,6 +323,8 @@ const MAX_GUESTS = 20
 const NAME_MAX = 120
 const PHONE_MAX = 40
 const EMAIL_MAX = 200
+// The same check as Edit booking's
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 type Outcome = { status: number; json: Record<string, unknown> }
 

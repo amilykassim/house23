@@ -263,26 +263,34 @@ export function buildBookingConfirmationEmail(data: BookingEmailData): { subject
     }
 }
 
-export async function sendBookingConfirmation(data: BookingEmailData) {
+/** True when Resend accepted the email; never throws. */
+export async function sendBookingConfirmation(data: BookingEmailData): Promise<boolean> {
     if (EMAILS_DISABLED) {
         console.log("[DEV] Email disabled — skipping confirmation email")
-        return
+        return false
     }
     if (!process.env.RESEND_API_KEY) {
         console.warn("RESEND_API_KEY not set — skipping confirmation email")
-        return
+        return false
     }
 
     try {
         const { subject, html } = buildBookingConfirmationEmail(data)
-        await resend.emails.send({
+        const { error } = await resend.emails.send({
             from: FROM_EMAIL,
             to: data.guestEmail,
             subject,
             html,
         })
+        if (error) {
+            // Resend reports API-level failures here rather than throwing
+            console.error("Failed to send confirmation email:", error)
+            return false
+        }
+        return true
     } catch (error) {
         console.error("Failed to send confirmation email:", error)
+        return false
     }
 }
 
