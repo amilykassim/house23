@@ -114,3 +114,12 @@ test("Save booking is black like the back office's other main buttons, not the a
     assert.ok(save.includes("disabled:opacity-45"), "still faded until it can be saved")
     assert.ok(!save.includes("bg-primary"))
 })
+
+test("Booking saved: no How to cross-check section; What happened and Done stay", () => {
+    const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "components/add-booking-form.tsx"), "utf8")
+    assert.ok(!src.includes("How to cross-check"))
+    assert.ok(!src.includes("Open Airbnb hosting"))
+    assert.ok(!src.includes("on the website\n"))
+    assert.ok(src.includes("What happened"))
+    assert.ok(src.includes("<SavedBookingReport saved={saved} />"))
+})

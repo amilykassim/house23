@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { addDays, differenceInCalendarDays, parseISO } from "date-fns"
-import { Check, ExternalLink, Loader2, Minus, Plus, TriangleAlert } from "lucide-react"
+import { Check, Loader2, Minus, Plus, TriangleAlert } from "lucide-react"
 import { toast } from "sonner"
 import { houses } from "@/lib/houses"
 import { SegmentedControl } from "@/components/segmented-control"
@@ -396,32 +396,6 @@ function SavedBookingReport({ saved }: { saved: SavedBooking }) {
                 )}
             </div>
 
-            {count > 0 && (
-                <div className="flex flex-col gap-3 border-t border-[#EBEBEB] pt-5">
-                    <h4 className="text-[13px] font-semibold text-muted-foreground">How to cross-check</h4>
-                    <div className="text-[15px] text-foreground">
-                        <p>
-                            <span className="font-semibold">Website: </span>
-                            open the house page and its date picker. The nights of {stay} should not be selectable.
-                        </p>
-                        <a href={`/house/${saved.house}`} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1.5 font-semibold underline underline-offset-2">
-                            Open {saved.houseName} on the website
-                            <ExternalLink className="h-3.5 w-3.5" />
-                        </a>
-                    </div>
-                    <div className="text-[15px] text-foreground">
-                        <p>
-                            <span className="font-semibold">Airbnb: </span>
-                            open the listing&apos;s calendar. Once Airbnb has refreshed, the nights show as blocked. To refresh now, go to Availability → Connected calendars and
-                            press Refresh on the Velstays calendar.
-                        </p>
-                        <a href="https://www.airbnb.com/hosting" target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1.5 font-semibold underline underline-offset-2">
-                            Open Airbnb hosting
-                            <ExternalLink className="h-3.5 w-3.5" />
-                        </a>
-                    </div>
-                </div>
-            )}
         </>
     )
 }
