@@ -132,3 +132,22 @@ test("insights: the period and the Take off personal switch share one line that 
     assert.match(html, /role="switch"[^>]*class="shrink-0 [^"]*whitespace-nowrap/, "the switch keeps its size and one line")
     assert.match(html, /<span class="min-w-0 sm:min-w-\[150px\] text-center text-\[15px\] sm:text-\[17px\][^"]*">December 2026<\/span>/, "on phones the title may break instead")
 })
+
+// --- On a phone the house switch and the calendar button share one line ---
+// (measured in Safari's and Chrome's engines from 280 to 430 px wide; this pins the classes)
+
+test("header: switch and calendar button never wrap apart; the switch takes the room left", () => {
+    query = ""
+    const html = renderToStaticMarkup(h(EarningsInsights, { bookings: [], expenses: [] }))
+    const row = html.slice(html.indexOf('<div class="flex w-full sm:w-auto flex-nowrap items-center gap-2 sm:gap-3">'))
+    assert.ok(row.length < html.length, "the one-line row is there")
+    // The switch sits in a pill that shrinks, and scrolls sideways only if its labels can't fit
+    assert.ok(row.includes('<div class="min-w-0 flex-1 sm:flex-none overflow-x-auto rounded-full [scrollbar-width:none] [&amp;::-webkit-scrollbar]:hidden"><div class="relative flex gap-1 p-1 rounded-full bg-muted w-full min-w-max">'))
+    // Labels never break onto two lines; smaller only below 340 px
+    for (const label of ["All houses", "House 23", "House 22"]) {
+        assert.match(row, new RegExp(`class="relative min-h-11 rounded-full text-\\[15px\\] font-semibold text-foreground flex-auto sm:flex-none px-2 min-\\[360px\\]:px-3 sm:px-5 whitespace-nowrap max-\\[339px\\]:px-1.5 max-\\[339px\\]:text-\\[13px\\]"[^>]*>(<span[^>]*></span>)?<span class="relative">${label}</span>`), label)
+    }
+    // The calendar button never shrinks or drops to the next line
+    assert.ok(row.includes('<div class="relative shrink-0"><button type="button" aria-haspopup="listbox" aria-expanded="false"'))
+    assert.ok(row.indexOf('aria-label="Period"') > row.indexOf("House 22"), "button after the switch, same row")
+})

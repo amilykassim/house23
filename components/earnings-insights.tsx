@@ -265,16 +265,22 @@ export function EarningsInsights({
     const header = (
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
             <h1 className="text-[28px] sm:text-[34px] leading-tight font-bold tracking-[-0.02em] text-foreground">Earnings</h1>
-            <div className="flex flex-wrap items-center gap-3">
+            {/* On a phone: one line, the switch taking the room the button leaves */}
+            <div className="flex w-full sm:w-auto flex-nowrap items-center gap-2 sm:gap-3">
                 {houses.length > 1 && (
-                    <SegmentedControl
-                        options={HOUSE_FILTERS}
-                        value={house}
-                        onChange={(next) => {
-                            setHouse(next)
-                            setHoveredBar(null)
-                        }}
-                    />
+                    // Scrolls sideways inside its pill only if the labels can't fit (very large text)
+                    <div className="min-w-0 flex-1 sm:flex-none overflow-x-auto rounded-full [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                        <SegmentedControl
+                            className="w-full min-w-max"
+                            itemClassName="flex-auto sm:flex-none px-2 min-[360px]:px-3 sm:px-5 whitespace-nowrap max-[339px]:px-1.5 max-[339px]:text-[13px]"
+                            options={HOUSE_FILTERS}
+                            value={house}
+                            onChange={(next) => {
+                                setHouse(next)
+                                setHoveredBar(null)
+                            }}
+                        />
+                    </div>
                 )}
                 <PillMenu
                     options={PERIOD_KINDS}
@@ -283,6 +289,7 @@ export function EarningsInsights({
                     label="Period"
                     icon={<CalendarDays className="h-[18px] w-[18px]" />}
                     alignEnd
+                    className="shrink-0"
                 />
             </div>
         </div>
