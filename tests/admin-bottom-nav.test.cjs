@@ -1,5 +1,6 @@
 // The back office shell on phones (app/admin/layout.tsx): a floating bottom bar
-// with Calendar, Insights, Expenses, Dashboard and More; More opens a sheet with
+// with Calendar, Insights, Expenses, Dashboard and More (the open one red, its
+// icon drawing itself in); More opens a sheet with
 // Bookings, Listing, Emails and the website. Rendered to HTML with Next's own
 // modules stubbed, so no browser is needed.
 require("./helpers/tsx-loader.cjs")
@@ -38,7 +39,11 @@ function phoneBar(html) {
 }
 const links = (bar) => [...bar.matchAll(/<a href="([^"]+)"/g)].map((m) => m[1])
 const current = (bar) => [...bar.matchAll(/<a href="([^"]+)" aria-current="page"/g)].map((m) => m[1])
-const morePill = (bar) => /<button[^>]*aria-haspopup="dialog"[^>]*><span class="absolute inset-0 rounded-full bg-\[#F0F0F0\]"/.test(bar)
+// The open item is red with an icon that draws itself in; the rest are grey and still
+const RED = "text-[#E31C25]"
+const redCount = (bar) => bar.split(RED).length - 1
+const drawCount = (bar) => bar.split('class="m-draw"').length - 1
+const moreIsRed = (bar) => /<button[^>]*aria-haspopup="dialog"[^>]*class="[^"]*text-\[#E31C25\]/.test(bar)
 
 test("phones: the bottom bar holds the first four pages, in the menu's order, then More", () => {
     const bar = phoneBar(render("/admin/calendar"))
@@ -47,21 +52,41 @@ test("phones: the bottom bar holds the first four pages, in the menu's order, th
     assert.ok(bar.includes('aria-expanded="false"'), "More starts closed")
 })
 
-test("phones: the open page is marked and gets the grey pill, exactly one at a time", () => {
+test("phones: the open page is marked, red and drawing its icon, exactly one at a time; no grey pill", () => {
     for (const [at, href] of [["/admin/calendar", "/admin/calendar"], ["/admin/insights/bookings", "/admin/insights"], ["/admin/expenses", "/admin/expenses"], ["/admin", "/admin"]]) {
         const bar = phoneBar(render(at))
         assert.deepEqual(current(bar), [href], at)
-        assert.equal(bar.split('class="absolute inset-0 rounded-full bg-[#F0F0F0]"').length - 1, 1, at)
-        assert.equal(morePill(bar), false, at)
+        assert.equal(redCount(bar), 1, at)
+        assert.equal(drawCount(bar), 1, at)
+        assert.ok(new RegExp(`<a href="${href.replace(/\//g, "\\/")}" aria-current="page" class="[^"]*text-\\[#E31C25\\]`).test(bar), at)
+        assert.equal(moreIsRed(bar), false, at)
+        assert.equal(bar.split("text-[#717171]").length - 1, 4, at + ": the other four grey")
+        assert.ok(!bar.includes("bg-[#F0F0F0]"), at)
     }
+})
+
+test("phones: every icon is one path with pathLength 1, so the draw-in runs the same speed on each", () => {
+    const bar = phoneBar(render("/admin/calendar"))
+    assert.equal(bar.split("<svg").length - 1, 5)
+    assert.equal(bar.split('pathLength="1"').length - 1, 5)
 })
 
 test("phones: Dashboard is exact, so /admin/bookings does not light it up; More does instead", () => {
     for (const at of ["/admin/bookings", "/admin/listing", "/admin/emails"]) {
         const bar = phoneBar(render(at))
         assert.deepEqual(current(bar), [], at)
-        assert.equal(morePill(bar), true, at)
+        assert.equal(moreIsRed(bar), true, at)
+        assert.equal(redCount(bar), 1, at)
+        assert.equal(drawCount(bar), 1, at)
     }
+})
+
+test("css: the draw-in is defined, and Reduce Motion still cuts every admin animation short", () => {
+    const css = require("fs").readFileSync(path.join(__dirname, "../app/globals.css"), "utf8")
+    assert.ok(css.includes("@keyframes m-draw { from { stroke-dashoffset: 1; } }"))
+    assert.ok(css.includes(".admin-motion .m-draw path { stroke-dasharray: 1; animation: m-draw 600ms"))
+    const reduced = css.slice(css.lastIndexOf("@media (prefers-reduced-motion: reduce) {\n  .admin-motion *"))
+    assert.ok(reduced.includes("animation-duration: 0.01ms !important;"))
 })
 
 test("phones: the More sheet is not on the page until More is tapped", () => {
