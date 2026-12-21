@@ -1,5 +1,5 @@
 // The back office shell (app/admin/layout.tsx): no zoom on iPhone when a field
-// is tapped (lib/ios-zoom.ts), and a row of page pills on phones instead of a menu.
+// is tapped (lib/ios-zoom.ts), and on phones a bottom bar instead of a menu.
 require("./helpers/tsx-loader.cjs")
 const { test } = require("node:test")
 const assert = require("node:assert/strict")
@@ -60,24 +60,19 @@ test("shell: the iPhone fix runs once and is undone on leaving", () => {
     assert.ok(layout().includes("useEffect(() => preventIOSAutoZoom(document, navigator), [])"))
 })
 
-test("phones: a sideways row of page pills, no menu button", () => {
+test("phones: no menu button and no sideways pill row; pages live in the bottom bar (tests/admin-bottom-nav.test.cjs)", () => {
     const src = layout()
-    assert.ok(src.includes('className="md:hidden -mx-4 px-4 flex-1 min-w-0 flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"'))
-    assert.ok(src.includes('layoutId="admin-phone-nav-pill"'))
-    for (const gone of ["mobileMenuOpen", "Toggle menu", "<Menu", "Back to Website"]) assert.ok(!src.includes(gone), gone)
-    // Every page is in both rows, plus the website at the end of the phone row
+    for (const gone of ["mobileMenuOpen", "Toggle menu", "<Menu", "Back to Website", "admin-phone-nav-pill", "overflow-x-auto"]) assert.ok(!src.includes(gone), gone)
+    // Every page is in the menu list, which both the desktop nav and the phone bar read
     for (const label of ["Calendar", "Insights", "Expenses", "Dashboard", "Bookings", "Listing", "Emails"]) assert.ok(src.includes(`label: "${label}"`), label)
-    assert.equal(src.split("{navItems.map(").length - 1, 2)
-    assert.equal(src.split('href="/"').length - 1, 2, "Website: phones and desktop")
-    // The open page is brought into view without scrolling the page itself
-    assert.ok(src.includes("row.scrollLeft = active.offsetLeft - (row.clientWidth - active.offsetWidth) / 2"))
+    assert.equal(src.split('href="/"').length - 1, 2, "Website: the More sheet and desktop")
 })
 
 test("desktop: logo and the same pill nav as before; the top bar stays 64px so nothing below moves", () => {
     const src = layout()
-    assert.ok(src.includes('<Link href="/admin/calendar" className="hidden md:flex items-center gap-2">'))
+    assert.ok(src.includes('<Link href="/admin/calendar" className="flex items-center gap-2">'), "logo: now on phones too")
     assert.ok(src.includes('<nav className="hidden md:flex items-center gap-1">'))
     assert.ok(src.includes('layoutId="admin-nav-pill"'))
     assert.ok(src.includes('<div className="flex h-16 items-center justify-between">'))
-    assert.ok(src.includes('<main className="flex-1 pt-16">{children}</main>'))
+    assert.ok(src.includes('<main className="flex-1 pt-16 pb-[calc(104px+env(safe-area-inset-bottom))] md:pb-0">{children}</main>'), "pt-16 kept; bottom room on phones only")
 })

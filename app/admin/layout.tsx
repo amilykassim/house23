@@ -1,13 +1,15 @@
 "use client"
 
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import localFont from "next/font/local"
 import { motion } from "motion/react"
+import { CalendarDays, ChartColumn, Ellipsis, Globe, House, LayoutGrid, List, Mail, Receipt, type LucideIcon } from "lucide-react"
 import { preventIOSAutoZoom } from "@/lib/ios-zoom"
 import { SyncOnAirbnbSheet } from "@/components/airbnb-sync"
 import { NotificationBell } from "@/components/admin-notifications"
+import { AdminSheet } from "@/components/admin-sheet"
 
 // The back office uses its own face; overriding --font-sans re-points every
 // font utility inside the admin shell. The file is self-hosted so the build
@@ -21,32 +23,36 @@ const jakarta = localFont({
 
 // The Calendar is the back office's home: first here, and where the logo and login go.
 // Bookings are added on it (Add booking was folded in).
-const navItems = [
-    { href: "/admin/calendar", label: "Calendar", exact: false },
-    { href: "/admin/insights", label: "Insights", exact: false },
-    { href: "/admin/expenses", label: "Expenses", exact: false },
-    { href: "/admin", label: "Dashboard", exact: true },
-    { href: "/admin/bookings", label: "Bookings", exact: false },
-    { href: "/admin/listing", label: "Listing", exact: false },
-    { href: "/admin/emails", label: "Emails", exact: false },
+const navItems: { href: string; label: string; exact: boolean; icon: LucideIcon }[] = [
+    { href: "/admin/calendar", label: "Calendar", exact: false, icon: CalendarDays },
+    { href: "/admin/insights", label: "Insights", exact: false, icon: ChartColumn },
+    { href: "/admin/expenses", label: "Expenses", exact: false, icon: Receipt },
+    { href: "/admin", label: "Dashboard", exact: true, icon: LayoutGrid },
+    { href: "/admin/bookings", label: "Bookings", exact: false, icon: List },
+    { href: "/admin/listing", label: "Listing", exact: false, icon: House },
+    { href: "/admin/emails", label: "Emails", exact: false, icon: Mail },
 ]
+
+// Phones: the first four pages sit in the bottom bar; the rest, and the website, open from More
+const phoneTabs = navItems.slice(0, 4)
+const phoneMore = navItems.slice(4)
+
+const isOpen = (item: { href: string; exact: boolean }, pathname: string) =>
+    item.exact ? pathname === item.href : pathname.startsWith(item.href)
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
     const pathname = usePathname()
     const [scrolled, setScrolled] = useState(false)
-    // Phones: the row of page pills, scrolled so the open page is in view
-    const phoneNav = useRef<HTMLElement>(null)
+    // Phones: the More sheet of the bottom bar
+    const [moreOpen, setMoreOpen] = useState(false)
+    const onMorePage = phoneMore.some((item) => isOpen(item, pathname))
+    const moreActive = moreOpen || onMorePage
 
     // iPhone: no zooming in when a field is tapped (lib/ios-zoom.ts)
     useEffect(() => preventIOSAutoZoom(document, navigator), [])
 
-    useEffect(() => {
-        const row = phoneNav.current
-        const active = row?.querySelector<HTMLElement>('[aria-current="page"]')
-        if (!row || !active) return
-        // Centre it, without scrolling the page itself
-        row.scrollLeft = active.offsetLeft - (row.clientWidth - active.offsetWidth) / 2
-    }, [pathname])
+    // Opening another page closes the More sheet
+    useEffect(() => setMoreOpen(false), [pathname])
 
     useEffect(() => {
         const handleScroll = () => {
@@ -69,39 +75,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             >
                 <div className="px-4 sm:px-6">
                     <div className="flex h-16 items-center justify-between">
-                        {/* Phones: the pages as a row of pills that scrolls sideways, in place of a menu */}
-                        <nav
-                            ref={phoneNav}
-                            aria-label="Back office"
-                            className="md:hidden -mx-4 px-4 flex-1 min-w-0 flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-                        >
-                            {navItems.map((item) => {
-                                const isActive = item.exact ? pathname === item.href : pathname.startsWith(item.href)
-                                return (
-                                    <Link
-                                        key={item.href}
-                                        href={item.href}
-                                        aria-current={isActive ? "page" : undefined}
-                                        className={`relative shrink-0 px-4 py-2.5 rounded-full text-[15px] whitespace-nowrap transition-colors ${isActive ? "font-semibold text-foreground" : "font-medium text-muted-foreground"}`}
-                                    >
-                                        {isActive && (
-                                            <motion.span
-                                                layoutId="admin-phone-nav-pill"
-                                                className="absolute inset-0 rounded-full bg-muted"
-                                                transition={{ type: "spring", stiffness: 420, damping: 36 }}
-                                            />
-                                        )}
-                                        <span className="relative">{item.label}</span>
-                                    </Link>
-                                )
-                            })}
-                            <Link href="/" className="shrink-0 px-4 py-2.5 rounded-full text-[15px] font-medium whitespace-nowrap text-muted-foreground">
-                                Website
-                            </Link>
-                        </nav>
-
                         {/* Logo */}
-                        <Link href="/admin/calendar" className="hidden md:flex items-center gap-2">
+                        <Link href="/admin/calendar" className="flex items-center gap-2">
                             <span className="text-[22px] font-bold tracking-[-0.02em] text-foreground">
                                 Velstays
                             </span>
@@ -137,9 +112,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                             })}
                         </nav>
 
-                        {/* Right actions: the bell on every screen (on a phone it covers the end of the
-                            pill row's padding, so it gets the header's own white); the website link on wide screens (between md and lg the bell takes its room) */}
-                        <div className="relative z-10 shrink-0 flex items-center gap-4 pl-2 md:pl-0 bg-background md:bg-transparent">
+                        {/* Right actions: the bell on every screen; the website link on wide screens (between md and lg the bell takes its room) */}
+                        <div className="relative z-10 shrink-0 flex items-center gap-4">
                             <NotificationBell />
                             <Link
                                 href="/"
@@ -153,8 +127,80 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 </div>
             </header>
 
-            {/* Page content — offset for fixed header */}
-            <main className="flex-1 pt-16">{children}</main>
+            {/* Page content — offset for fixed header, and on phones for the bottom bar */}
+            <main className="flex-1 pt-16 pb-[calc(104px+env(safe-area-inset-bottom))] md:pb-0">{children}</main>
+
+            {/* Phones: a floating bottom bar; a grey pill glides to the open page, as on the desktop nav */}
+            <nav
+                aria-label="Back office"
+                className="md:hidden fixed z-40 left-3.5 right-3.5 bottom-[max(16px,env(safe-area-inset-bottom))] h-[66px] p-1.5 grid grid-cols-5 rounded-full border border-[#EBEBEB] bg-background shadow-[0_10px_30px_rgba(0,0,0,0.10)]"
+            >
+                {phoneTabs.map((item) => {
+                    const active = !moreOpen && isOpen(item, pathname)
+                    const Icon = item.icon
+                    return (
+                        <Link
+                            key={item.href}
+                            href={item.href}
+                            aria-current={active ? "page" : undefined}
+                            className={`relative flex flex-col items-center justify-center gap-0.5 rounded-full ${active ? "text-foreground" : "text-[#717171]"}`}
+                        >
+                            {active && (
+                                <motion.span
+                                    layoutId="admin-bottom-nav-pill"
+                                    className="absolute inset-0 rounded-full bg-[#F0F0F0]"
+                                    transition={{ type: "spring", stiffness: 420, damping: 36 }}
+                                />
+                            )}
+                            <Icon aria-hidden="true" className="relative h-6 w-6" strokeWidth={active ? 2.1 : 1.7} />
+                            <span className={`relative text-[10.5px] ${active ? "font-bold" : "font-medium"}`}>{item.label}</span>
+                        </Link>
+                    )
+                })}
+                <button
+                    type="button"
+                    onClick={() => setMoreOpen((open) => !open)}
+                    aria-haspopup="dialog"
+                    aria-expanded={moreOpen}
+                    className={`relative flex flex-col items-center justify-center gap-0.5 rounded-full ${moreActive ? "text-foreground" : "text-[#717171]"}`}
+                >
+                    {moreActive && (
+                        <motion.span
+                            layoutId="admin-bottom-nav-pill"
+                            className="absolute inset-0 rounded-full bg-[#F0F0F0]"
+                            transition={{ type: "spring", stiffness: 420, damping: 36 }}
+                        />
+                    )}
+                    <Ellipsis aria-hidden="true" className="relative h-6 w-6" strokeWidth={moreActive ? 2.4 : 2} />
+                    <span className={`relative text-[10.5px] ${moreActive ? "font-bold" : "font-medium"}`}>More</span>
+                </button>
+            </nav>
+
+            {/* The rest of the pages, from More */}
+            <AdminSheet open={moreOpen} onClose={() => setMoreOpen(false)} label="More pages" title="More">
+                <div className="flex flex-col gap-1 pb-2">
+                    {phoneMore.map((item) => {
+                        const active = isOpen(item, pathname)
+                        const Icon = item.icon
+                        return (
+                            <Link
+                                key={item.href}
+                                href={item.href}
+                                aria-current={active ? "page" : undefined}
+                                onClick={() => setMoreOpen(false)}
+                                className={`flex items-center gap-3.5 h-14 px-3.5 rounded-2xl text-base text-foreground ${active ? "font-bold bg-[#F2F2F2]" : "font-medium"}`}
+                            >
+                                <Icon aria-hidden="true" className="h-[22px] w-[22px]" strokeWidth={1.8} />
+                                {item.label}
+                            </Link>
+                        )
+                    })}
+                    <Link href="/" className="flex items-center gap-3.5 h-14 px-3.5 rounded-2xl text-base font-medium text-foreground">
+                        <Globe aria-hidden="true" className="h-[22px] w-[22px]" strokeWidth={1.8} />
+                        Website
+                    </Link>
+                </div>
+            </AdminSheet>
             {/* Pops up after a booking is added, moved or deleted */}
             <SyncOnAirbnbSheet />
         </div>

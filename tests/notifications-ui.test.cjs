@@ -14,8 +14,8 @@ const calendar = () => read("app/admin/calendar/page.tsx")
 test("header: one bell, on phones and desktop; the website link stays, shown from lg up", () => {
     const src = layout()
     assert.equal(src.split("<NotificationBell />").length - 1, 1)
-    // The pill row and the desktop nav are as they were
-    assert.ok(src.includes('className="md:hidden -mx-4 px-4 flex-1 min-w-0 flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"'))
+    // The desktop nav is as it was; phones have a bottom bar now, not the pill row (tests/admin-bottom-nav.test.cjs)
+    assert.ok(!src.includes("overflow-x-auto"))
     assert.ok(src.includes('<nav className="hidden md:flex items-center gap-1">'))
     assert.ok(src.includes('className="hidden lg:inline text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"'))
     assert.ok(src.includes('<div className="flex h-16 items-center justify-between">'))
