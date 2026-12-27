@@ -103,6 +103,8 @@ export const PERIOD_KINDS: { id: PeriodKind; label: string }[] = [
     { id: "year", label: "Year" },
     { id: "custom", label: "Custom dates" },
 ]
+// Plain arrow beside the period, no circle
+const PERIOD_ARROW = "shrink-0 w-11 h-11 rounded-full flex items-center justify-center text-foreground hover:bg-[#F7F7F7]"
 const CHART_HEIGHT = 170
 const DAY_CHART_HEIGHT = 140
 // Two tiles per row on phones, as many as fit from tablet width up
@@ -265,6 +267,12 @@ export function EarningsInsights({
     const header = (
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
             <h1 className="text-[28px] sm:text-[34px] leading-tight font-bold tracking-[-0.02em] text-foreground">Earnings</h1>
+            {/* Beside the title; nothing to take personal money off until a period is picked */}
+            {period && summary && (
+                <div className="sm:ml-auto">
+                    <PersonalToggle after={afterStipend} onChange={setAfterStipend} />
+                </div>
+            )}
             {/* On a phone: one line, the switch taking the room the button leaves */}
             <div className="flex w-full sm:w-auto flex-nowrap items-center gap-2 sm:gap-3">
                 {houses.length > 1 && (
@@ -412,32 +420,19 @@ export function EarningsInsights({
 
             {/* Headline */}
             <section className="flex flex-col gap-1">
-                {/* Period and the personal switch share one line, phones too */}
-                <div className="flex items-center justify-between gap-2 sm:gap-3">
-                <div className="min-w-0 flex items-center gap-1 sm:gap-2">
+                {/* On a phone the date sits between arrows at the two edges; wider, the arrows sit beside it */}
+                <div className="flex items-center justify-between sm:justify-start gap-1">
                     {kind !== "custom" && (
-                        <button
-                            type="button"
-                            onClick={() => shift(-1)}
-                            aria-label={`Previous ${kind}`}
-                            className="shrink-0 w-11 h-11 rounded-full border border-[#B0B0B0] bg-card flex items-center justify-center text-foreground hover:bg-[#F7F7F7]"
-                        >
+                        <button type="button" onClick={() => shift(-1)} aria-label={`Previous ${kind}`} className={`${PERIOD_ARROW} -ml-3.5`}>
                             <ChevronLeft className="h-4 w-4" />
                         </button>
                     )}
-                    <span className="min-w-0 sm:min-w-[150px] text-center text-[15px] sm:text-[17px] leading-tight font-bold tracking-[-0.01em] text-foreground">{periodTitle(period)}</span>
+                    <span className="min-w-0 sm:min-w-[150px] text-center text-[17px] leading-tight font-bold tracking-[-0.01em] text-foreground">{periodTitle(period)}</span>
                     {kind !== "custom" && (
-                        <button
-                            type="button"
-                            onClick={() => shift(1)}
-                            aria-label={`Next ${kind}`}
-                            className="shrink-0 w-11 h-11 rounded-full border border-[#B0B0B0] bg-card flex items-center justify-center text-foreground hover:bg-[#F7F7F7]"
-                        >
+                        <button type="button" onClick={() => shift(1)} aria-label={`Next ${kind}`} className={`${PERIOD_ARROW} -mr-3.5 sm:mr-0`}>
                             <ChevronRight className="h-4 w-4" />
                         </button>
                     )}
-                </div>
-                <PersonalToggle after={afterStipend} onChange={setAfterStipend} />
                 </div>
                 {/* Revenue − expenses = profit, for the chosen period */}
                 <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">

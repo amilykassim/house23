@@ -92,7 +92,7 @@ function usualChip(note: UsualNote): { label: string; className: string } | null
         : { label: `▼ ${amount}`, className: "bg-[#F2F2F2] text-[#555555]" }
 }
 const ARROW_BUTTON =
-    "w-11 h-11 shrink-0 rounded-full border border-[#B0B0B0] bg-card flex items-center justify-center text-foreground hover:bg-[#F7F7F7] disabled:text-[#B0B0B0] disabled:hover:bg-card"
+    "w-11 h-11 shrink-0 rounded-full flex items-center justify-center text-foreground hover:bg-[#F7F7F7] disabled:text-[#B0B0B0] disabled:hover:bg-transparent"
 
 export default function AdminExpensesPage() {
     const today = dayKey(new Date())
@@ -478,16 +478,16 @@ export default function AdminExpensesPage() {
                 <SegmentedControl className="max-w-full" options={SPAN_KINDS} value={span.kind} onChange={pickKind} />
             </div>
 
-            {/* One period at a time */}
-            <div {...rise(2)} className="m-rise flex items-center gap-3">
-                <button type="button" onClick={() => stepSpan(-1)} disabled={span.start <= oldestDay} aria-label={`Previous ${span.kind}`} className={ARROW_BUTTON}>
+            {/* One period at a time: on a phone the arrows sit at the two edges, wider beside the date */}
+            <div {...rise(2)} className="m-rise flex items-center justify-between sm:justify-start gap-1">
+                <button type="button" onClick={() => stepSpan(-1)} disabled={span.start <= oldestDay} aria-label={`Previous ${span.kind}`} className={`${ARROW_BUTTON} -ml-3.5`}>
                     <ChevronLeft className="h-4 w-4" />
                 </button>
-                <div className="min-w-0 flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                <div className="min-w-0 flex flex-col sm:flex-row items-center sm:items-baseline text-center gap-x-2.5 gap-y-0.5">
                     <span className="text-[17px] font-bold tracking-[-0.02em] text-foreground">{spanTitle(span)}</span>
                     <span className="text-[13px] text-muted-foreground">{plural(report.lines.length, "expense")}</span>
                 </div>
-                <button type="button" onClick={() => stepSpan(1)} disabled={span.end >= today} aria-label={`Next ${span.kind}`} className={ARROW_BUTTON}>
+                <button type="button" onClick={() => stepSpan(1)} disabled={span.end >= today} aria-label={`Next ${span.kind}`} className={`${ARROW_BUTTON} -mr-3.5 sm:mr-0`}>
                     <ChevronRight className="h-4 w-4" />
                 </button>
             </div>

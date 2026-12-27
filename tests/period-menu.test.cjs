@@ -72,7 +72,8 @@ const insights = (q) => {
     query = q
     return renderToStaticMarkup(h(EarningsInsights, { bookings: [] }))
 }
-const headerOf = (html) => html.slice(0, html.indexOf("</h1>") + 2000)
+// From the start to the end of the header: the headline section comes after it
+const headerOf = (html) => html.slice(0, html.indexOf("<section"))
 
 test("insights: the period menu lists Week, Month, Year and Custom dates, in that order", () => {
     assert.deepEqual(PERIOD_KINDS, [
@@ -120,17 +121,49 @@ test("insights: the house switch is still the sliding switch; only the period mo
     assert.match(src, /<PillMenu\s+options=\{PERIOD_KINDS\}\s+value=\{kind\}\s+onChange=\{pickKind\}/)
 })
 
-// --- The period and the personal switch, one line on every screen ---
+// --- The personal switch beside the title, and the plain period arrows ---
 
-test("insights: the period and the Take off personal switch share one line that never wraps", () => {
+const SWITCH = /<button type="button" role="switch" aria-checked="(true|false)" class="shrink-0 [^"]*whitespace-nowrap[^"]*">.*?Take off personal<\/button>/g
+
+test("insights: Take off personal sits beside the Earnings title, once, with its words", () => {
+    for (const q of ["kind=month&at=2026-12-10", "kind=week&at=2026-12-10", "kind=year&at=2026-12-10", "kind=custom&from=2026-12-01&to=2026-12-20"]) {
+        const html = insights(q)
+        assert.equal([...html.matchAll(SWITCH)].length, 1, q)
+        assert.match(html, /Earnings<\/h1><div class="sm:ml-auto"><button type="button" role="switch"/, q)
+        assert.ok(html.indexOf('role="switch"') < html.indexOf(">All houses<"), "on the title's line, above the house switch")
+    }
+})
+
+test("insights: the switch still reads its choice from the link", () => {
+    assert.match(insights("kind=month&at=2026-12-10&stipend=after"), /role="switch" aria-checked="true"/)
+    assert.match(insights("kind=month&at=2026-12-10&stipend=before"), /role="switch" aria-checked="false"/)
+})
+
+test("insights: with no valid dates there is still no personal switch", () => {
+    const html = insights("kind=custom&from=2026-12-20&to=2026-12-01")
+    assert.ok(html.includes("Pick a start date and an end date"))
+    assert.ok(!html.includes('role="switch"'))
+})
+
+test("insights: the period arrows have no circle; at the edges on phones, beside the date when wider", () => {
     const html = insights("kind=month&at=2026-12-10")
-    const row = html.match(/<div class="([^"]*)"><div class="([^"]*)"><button[^>]*aria-label="Previous month"/)
-    assert.ok(row, "the row holds the period group")
-    assert.ok(!row[1].split(" ").includes("flex-wrap"), "the row does not wrap")
-    assert.ok(row[1].includes("justify-between"))
-    assert.ok(row[2].split(" ").includes("min-w-0"), "the period group can shrink")
-    assert.match(html, /role="switch"[^>]*class="shrink-0 [^"]*whitespace-nowrap/, "the switch keeps its size and one line")
-    assert.match(html, /<span class="min-w-0 sm:min-w-\[150px\] text-center text-\[15px\] sm:text-\[17px\][^"]*">December 2026<\/span>/, "on phones the title may break instead")
+    const row = html.match(/<div class="([^"]*)"><button type="button" aria-label="Previous month" class="([^"]*)">.*?<\/button><span class="[^"]*">December 2026<\/span><button type="button" aria-label="Next month" class="([^"]*)">/)
+    assert.ok(row, "arrow, date, arrow on one row")
+    assert.equal(row[1], "flex items-center justify-between sm:justify-start gap-1")
+    for (const cls of [row[2], row[3]]) {
+        assert.ok(!/\bborder/.test(cls), "no circle")
+        assert.ok(cls.includes("w-11 h-11"), "same tap area as before")
+    }
+})
+
+test("expenses: same plain arrows; still off at the first and the current period; the count stays", () => {
+    const src = require("fs").readFileSync(path.join(__dirname, "../app/admin/expenses/page.tsx"), "utf8")
+    const arrow = src.match(/const ARROW_BUTTON =\s+"([^"]*)"/)[1]
+    assert.ok(!/\bborder/.test(arrow), "no circle")
+    assert.ok(arrow.includes("w-11 h-11") && arrow.includes("disabled:text-[#B0B0B0]"))
+    assert.match(src, /flex items-center justify-between sm:justify-start gap-1">\s+<button type="button" onClick=\{\(\) => stepSpan\(-1\)\} disabled=\{span\.start <= oldestDay\}/)
+    assert.match(src, /onClick=\{\(\) => stepSpan\(1\)\} disabled=\{span\.end >= today\}/)
+    assert.ok(src.includes('{plural(report.lines.length, "expense")}</span>'))
 })
 
 // --- On a phone the house switch and the calendar button share one line ---
