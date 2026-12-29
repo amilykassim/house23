@@ -156,13 +156,13 @@ test("insights: the period arrows have no circle; at the edges on phones, beside
     }
 })
 
-test("expenses: same plain arrows; still off at the first and the current period; the count stays", () => {
+test("expenses: same plain arrows; back is off at the first period, forward never; the count stays", () => {
     const src = require("fs").readFileSync(path.join(__dirname, "../app/admin/expenses/page.tsx"), "utf8")
     const arrow = src.match(/const ARROW_BUTTON =\s+"([^"]*)"/)[1]
     assert.ok(!/\bborder/.test(arrow), "no circle")
     assert.ok(arrow.includes("w-11 h-11") && arrow.includes("disabled:text-[#B0B0B0]"))
     assert.match(src, /flex items-center justify-between sm:justify-start gap-1">\s+<button type="button" onClick=\{\(\) => stepSpan\(-1\)\} disabled=\{span\.start <= oldestDay\}/)
-    assert.match(src, /onClick=\{\(\) => stepSpan\(1\)\} disabled=\{span\.end >= today\}/)
+    assert.match(src, /onClick=\{\(\) => stepSpan\(1\)\} aria-label=/)
     assert.ok(src.includes('{plural(report.lines.length, "expense")}</span>'))
 })
 

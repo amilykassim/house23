@@ -191,7 +191,7 @@ export default function AdminExpensesPage() {
     }
     const listName = spanName(span)
     const spentLabel = spentIn(span)
-    // The arrows stop at the period of the oldest expense and at this period
+    // Back stops at the period of the oldest expense; forward goes on into the future, as on Insights
     const oldestDay = [...expenses, ...personal.expenses].reduce((oldest, e) => (e.date < oldest ? e.date : oldest), today)
     const showSpan = (next: Span) => {
         setSpan(next)
@@ -487,7 +487,7 @@ export default function AdminExpensesPage() {
                     <span className="text-[17px] font-bold tracking-[-0.02em] text-foreground">{spanTitle(span)}</span>
                     <span className="text-[13px] text-muted-foreground">{plural(report.lines.length, "expense")}</span>
                 </div>
-                <button type="button" onClick={() => stepSpan(1)} disabled={span.end >= today} aria-label={`Next ${span.kind}`} className={`${ARROW_BUTTON} -mr-3.5 sm:mr-0`}>
+                <button type="button" onClick={() => stepSpan(1)} aria-label={`Next ${span.kind}`} className={`${ARROW_BUTTON} -mr-3.5 sm:mr-0`}>
                     <ChevronRight className="h-4 w-4" />
                 </button>
             </div>
