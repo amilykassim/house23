@@ -1,5 +1,5 @@
-// The Expenses page can move on to future weeks, months and years. Expenses
-// themselves still can't be dated in the future from its forms.
+// The Expenses page can move on to future weeks, months and years, and
+// expenses can be dated, edited and copied into them.
 require("./helpers/tsx-loader.cjs")
 const { test } = require("node:test")
 const assert = require("node:assert/strict")
@@ -24,10 +24,41 @@ test("control: the back arrow is still off with nothing older to show", () => {
     assert.equal(off(button(page(), "Previous month")), true)
 })
 
-test("control: the forms still refuse a future date", () => {
-    assert.ok(src.includes("disabled: key > today"))
-    assert.ok(src.includes("value.date <= today"))
-    assert.ok(src.includes("max={today}"))
+const personalSrc = fs.readFileSync(path.join(__dirname, "../components/personal-card.tsx"), "utf8")
+
+test("the add form and both edit forms take a future date", () => {
+    for (const s of [src, personalSrc]) {
+        assert.ok(!/key > today|date <= today|max=\{today\}/.test(s))
+    }
+})
+
+test("control: the forms still need an amount and a whole date, and start on today", () => {
+    for (const s of [src, personalSrc]) assert.ok(s.includes("const valid = amount > 0 && /^\\d{4}-\\d{2}-\\d{2}$/.test(value.date)"))
+    assert.ok(src.includes("const [date, setDate] = useState(today)"))
+})
+
+test("copy to: three months ahead, this month, and the eleven before as always", () => {
+    const months = report.copyTargets("2026-12")
+    assert.deepEqual(months.slice(0, 5), ["2027-03", "2027-02", "2027-01", "2026-12", "2026-11"])
+    assert.equal(months.at(-1), "2026-01")
+    assert.equal(months.length, 15)
+})
+
+test("copy from: starts on last month, and never on a future month when an earlier one exists", () => {
+    assert.equal(report.copySource(["2027-01", "2026-12", "2026-11"], "2026-12"), "2026-11")
+    assert.equal(report.copySource(["2027-01", "2026-12", "2026-09"], "2026-12"), "2026-09")
+    assert.equal(report.copySource(["2027-01", "2026-12"], "2026-12"), "2027-01")
+    assert.equal(report.copySource(["2026-12"], "2026-12"), "2026-12")
+})
+
+test("control: an expense dated ahead leaves the Dashboard's months alone, and counts in all-time profit", () => {
+    const { monthlyProfit, allTimeProfit } = require("../lib/monthly-profit.ts")
+    const now = [{ amountRwf: 100, date: "2026-12-05" }]
+    const ahead = [...now, { amountRwf: 900, date: "2027-01-01" }]
+    const run = (expenses) =>
+        monthlyProfit({ bookings: [], expenses, personal: { expenses: [], stipends: [] }, afterPersonal: false, today: new Date(2026, 11, 29), houseSlugs: houses.map((h) => h.slug) })
+    assert.deepEqual(run(ahead), run(now))
+    assert.equal(allTimeProfit([], ahead).expenses, 1000)
 })
 
 test("control: a future month reports only what is dated in it, and December is untouched", () => {

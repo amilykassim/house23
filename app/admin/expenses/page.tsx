@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { format, parseISO, startOfMonth, subMonths } from "date-fns"
+import { format, parseISO, startOfMonth } from "date-fns"
 import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Loader2, Pencil, Plus, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
@@ -10,6 +10,8 @@ import { ALL_HOUSES, EXPENSE_CATEGORIES, splitEvenly, type Expense, type Expense
 import { periodTitle, type EarningsBooking } from "@/lib/earnings"
 import {
     amountFor,
+    copySource,
+    copyTargets,
     monthLines,
     monthSpan,
     shiftSpan,
@@ -54,8 +56,6 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
 const PAGE_SIZE = 5
 // Other months offered as shortcuts under the list
 const MONTH_SHORTCUTS = 3
-// Months offered as the month to copy to: this one and the ones before it
-const TARGET_MONTHS = 12
 const CHART_HEIGHT = 120
 // The month pills fill their column, label left and arrow right
 const MONTH_MENU = "[&>button]:w-full [&>button]:justify-between [&>button]:min-h-12 [&>button]:text-[15px]"
@@ -175,8 +175,8 @@ export default function AdminExpensesPage() {
                 : shares.map((s, i) => `${rwf(s)} for ${houses[i].name}`).join(", ")
     const canSave = paid > 0 && !saving && (whose === "personal" || shares.every((s) => s > 0))
 
-    // Expenses can't be dated in the future
-    const cells = useMemo(() => monthCells(month, (key) => ({ disabled: key > today })), [month, today])
+    // Any day can be picked: an expense may be dated ahead
+    const cells = useMemo(() => monthCells(month, () => ({ disabled: false })), [month])
 
     const monthKey = today.slice(0, 7)
     const report = useMemo(() => spanReport(expenses, bookings, span, view), [expenses, bookings, span, view])
@@ -276,10 +276,7 @@ export default function AdminExpensesPage() {
         .filter((m) => m !== listMonth)
         .slice(0, MONTH_SHORTCUTS)
         .map((key) => ({ key, total: expenses.filter((e) => e.date.startsWith(key)).reduce((sum, e) => sum + e.amountRwf, 0) }))
-    const targetMonths = useMemo(
-        () => Array.from({ length: TARGET_MONTHS }, (_, i) => format(subMonths(new Date(), i), "yyyy-MM")),
-        []
-    )
+    const targetMonths = useMemo(() => copyTargets(monthKey), [monthKey])
     const lines = useMemo(() => (copy ? monthLines(expenses, copy.from) : []), [expenses, copy?.from])
     // Already recorded in the month copied to: same category for the same house(s)
     const alreadyThere = useCallback(
@@ -302,9 +299,7 @@ export default function AdminExpensesPage() {
     }
 
     const openCopy = () => {
-        const lastMonth = format(subMonths(new Date(), 1), "yyyy-MM")
-        const from = sourceMonths.includes(lastMonth) ? lastMonth : sourceMonths.find((m) => m !== monthKey) ?? sourceMonths[0]
-        startCopy(from, monthKey)
+        startCopy(copySource(sourceMonths, monthKey), monthKey)
     }
 
     const chosen = copy ? lines.filter((line) => copy.picked[line.key]) : []
@@ -652,7 +647,6 @@ export default function AdminExpensesPage() {
                                                                             onCancel={() => setEditing(null)}
                                                                             onSave={() => handleEdit(line)}
                                                                             saving={savingEdit}
-                                                                            today={today}
                                                                         />
                                                                         </div>
                                                                     )}
@@ -1209,7 +1203,6 @@ function EditExpenseForm({
     onCancel,
     onSave,
     saving,
-    today,
 }: {
     line: ExpenseLine
     value: ExpenseDraft
@@ -1217,14 +1210,13 @@ function EditExpenseForm({
     onCancel: () => void
     onSave: () => void
     saving: boolean
-    today: string
 }) {
     const amount = Math.round(Number(value.amount))
     const split = line.ids.length > 1
     const shares = split && amount > 0 ? splitEvenly(amount, line.ids.length) : []
     const changed =
         value.category !== line.category || value.note.trim() !== line.note || amount !== line.amountRwf || value.date !== line.date
-    const valid = amount > 0 && /^\d{4}-\d{2}-\d{2}$/.test(value.date) && value.date <= today && shares.every((s) => s > 0)
+    const valid = amount > 0 && /^\d{4}-\d{2}-\d{2}$/.test(value.date) && shares.every((s) => s > 0)
     const field = "rounded-xl border border-[#B0B0B0] bg-card px-3.5 py-2.5 flex flex-col gap-0.5 focus-within:border-foreground focus-within:ring-1 focus-within:ring-foreground"
     const input = "w-full bg-transparent text-[16px] text-foreground placeholder:text-[#8A8A8A] outline-none"
 
@@ -1286,7 +1278,6 @@ function EditExpenseForm({
                     <input
                         type="date"
                         value={value.date}
-                        max={today}
                         onChange={(e) => onChange({ ...value, date: e.target.value })}
                         className={input}
                     />

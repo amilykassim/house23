@@ -45,7 +45,6 @@ export function PersonalCard({
     // The personal expense being changed; null when no line is open
     const [editing, setEditing] = useState<PersonalDraft | null>(null)
     const [savingEdit, setSavingEdit] = useState(false)
-    const today = format(new Date(), "yyyy-MM-dd")
 
     const monthName = format(parseISO(`${month}-01`), "MMMM")
     const lines = expenses.filter((e) => e.date.startsWith(month) && !hidden.includes(e.id))
@@ -280,7 +279,6 @@ export function PersonalCard({
                                         onCancel={() => setEditing(null)}
                                         onSave={() => saveEdit(line)}
                                         saving={savingEdit}
-                                        today={today}
                                     />
                                 )}
                             </Collapse>
@@ -316,7 +314,6 @@ function EditPersonalForm({
     onCancel,
     onSave,
     saving,
-    today,
 }: {
     line: PersonalExpense
     value: PersonalDraft
@@ -324,11 +321,10 @@ function EditPersonalForm({
     onCancel: () => void
     onSave: () => void
     saving: boolean
-    today: string
 }) {
     const amount = value.amount.trim() === "" ? NaN : Math.round(Number(value.amount))
     const changed = amount !== line.amountRwf || value.date !== line.date || value.note.trim() !== line.note
-    const valid = amount > 0 && /^\d{4}-\d{2}-\d{2}$/.test(value.date) && value.date <= today
+    const valid = amount > 0 && /^\d{4}-\d{2}-\d{2}$/.test(value.date)
     const field = "rounded-xl border border-[#B0B0B0] bg-card px-3.5 py-2.5 flex flex-col gap-0.5 focus-within:border-foreground focus-within:ring-1 focus-within:ring-foreground"
     const input = "w-full bg-transparent text-[16px] text-foreground placeholder:text-[#8A8A8A] outline-none"
 
@@ -366,7 +362,7 @@ function EditPersonalForm({
                 </label>
                 <label className={field}>
                     <span className="text-[13px] font-semibold text-muted-foreground">Date</span>
-                    <input type="date" value={value.date} max={today} onChange={(e) => onChange({ ...value, date: e.target.value })} className={input} />
+                    <input type="date" value={value.date} onChange={(e) => onChange({ ...value, date: e.target.value })} className={input} />
                 </label>
             </div>
             <div className="flex flex-wrap justify-end gap-2">

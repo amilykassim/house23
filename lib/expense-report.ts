@@ -10,6 +10,24 @@ import { periodFor, shiftAnchor, summarizeEarnings, type EarningsBooking } from 
 /** "yyyy-MM" of the month `step` months away. */
 export const shiftMonth = (month: string, step: number) => format(addMonths(parseISO(`${month}-01`), step), "yyyy-MM")
 
+// Months offered to copy expenses to: this one, a few ahead and the ones before
+const COPY_AHEAD = 3
+const COPY_BACK = 11
+
+/** The months ("yyyy-MM") expenses can be copied to, newest first. */
+export const copyTargets = (thisMonth: string): string[] =>
+    Array.from({ length: COPY_AHEAD + 1 + COPY_BACK }, (_, i) => shiftMonth(thisMonth, COPY_AHEAD - i))
+
+/**
+ * The month "copy" starts from: last month, else the latest one before this
+ * month, else any other. `months` are those with expenses, newest first.
+ */
+export function copySource(months: string[], thisMonth: string): string {
+    const lastMonth = shiftMonth(thisMonth, -1)
+    if (months.includes(lastMonth)) return lastMonth
+    return months.find((m) => m < thisMonth) ?? months.find((m) => m !== thisMonth) ?? months[0]
+}
+
 export type SpanKind = "week" | "month" | "year"
 
 /** A report period: inclusive days, "yyyy-MM-dd". */

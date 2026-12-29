@@ -252,3 +252,24 @@ dbTest("an edited split line still reads back as one line on the page", async ()
         { house: "all", category: "Repairs", note: "Washer", amountRwf: 70000, ids: ["EX-s-1", "EX-s-2"] }
     )
 })
+
+dbTest("control: a line moves to a future month and back, twice over, leaving the others alone", async () => {
+    await seed()
+    const before = await rows()
+    const body = { ids: ["EX-s-1", "EX-s-2"], category: "Other", note: "Home stipend", amountRwf: 350000, date: "2030-01-15" }
+    for (let i = 0; i < 2; i++) assert.equal((await call("PATCH", body)).status, 200)
+    assert.deepEqual(await rows(), before.map((r) => (r.id.startsWith("EX-s") ? { ...r, date: "2030-01-15" } : r)))
+    assert.equal((await call("PATCH", { ...body, date: "2026-11-08" })).status, 200)
+    assert.deepEqual(await rows(), before)
+})
+
+dbTest("control: copying to a future month saves every item, or none when one is bad", async () => {
+    await seed()
+    const before = await rows()
+    const item = { house: "all", category: "Rent", amountRwf: 800000, date: "2030-01-01", note: "" }
+    assert.equal((await call("POST", { items: [item, { ...item, amountRwf: 0 }] })).status, 400)
+    assert.deepEqual(await rows(), before)
+    assert.equal((await call("POST", { items: [item] })).status, 201)
+    const added = (await rows()).filter((r) => r.date === "2030-01-01")
+    assert.deepEqual(added.map((r) => r.amount_rwf), [400000, 400000])
+})
