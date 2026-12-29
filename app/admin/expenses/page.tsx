@@ -15,6 +15,7 @@ import {
     monthLines,
     monthSpan,
     shiftSpan,
+    spanAfterSaving,
     spanFor,
     spanName,
     spanReport,
@@ -236,6 +237,8 @@ export default function AdminExpensesPage() {
             setDate(today)
             setCalendarOpen(false)
             setFormOpen(false)
+            const next = spanAfterSaving(span, date, today)
+            if (next !== span) showSpan(next)
             fetchExpenses()
         } catch {
             toast.error("Couldn't save the expense", { description: "Nothing was recorded. Try again." })

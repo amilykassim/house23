@@ -83,3 +83,30 @@ test("control: a stipend changed for a future month leaves this month alone", ()
     assert.equal(stipendForMonth("2026-12", changed), stipendForMonth("2026-12", []))
     assert.deepEqual(personalForPeriod("2026-12-01", "2026-12-31", [], changed), personalForPeriod("2026-12-01", "2026-12-31", [], []))
 })
+
+test("saving a future expense opens its week, month or year; any other save stays put", () => {
+    const today = "2026-12-29"
+    const december = report.monthSpan("2026-12")
+    const january = report.monthSpan("2027-01")
+    assert.deepEqual(report.spanAfterSaving(december, "2027-01-01", today), january)
+    assert.deepEqual(report.spanAfterSaving(report.monthSpan("2027-03"), "2027-01-15", today), january)
+    assert.deepEqual(report.spanAfterSaving(report.spanFor("year", today), "2027-01-01", today), report.spanFor("year", "2027-01-01"))
+    assert.deepEqual(report.spanAfterSaving(report.spanFor("week", today), "2027-01-05", today), report.spanFor("week", "2027-01-05"))
+    // Same span back: today, a past day, or a future day already on screen
+    assert.equal(report.spanAfterSaving(december, today, today), december)
+    assert.equal(report.spanAfterSaving(december, "2026-11-10", today), december)
+    assert.equal(report.spanAfterSaving(december, "2026-12-31", today), december)
+    assert.equal(report.spanAfterSaving(january, today, today), january)
+})
+
+test("the add form jumps only after a save that worked", () => {
+    const save = src.slice(src.indexOf("const handleSave = async"), src.indexOf("const handleSavePersonal = async"))
+    const at = (text) => save.indexOf(text)
+    assert.ok(at("spanAfterSaving(span, date, today)") > at("if (!res.ok) throw"))
+    assert.ok(at("spanAfterSaving(span, date, today)") < at("} catch"))
+})
+
+test("control: a personal expense still always opens its own period", () => {
+    const save = src.slice(src.indexOf("const handleSavePersonal = async"))
+    assert.ok(save.slice(0, save.indexOf("} catch")).includes("showSpan(spanFor(span.kind, date))"))
+})

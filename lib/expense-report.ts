@@ -51,6 +51,10 @@ export const shiftSpan = (span: Span, step: number): Span => spanFor(span.kind, 
 /** The span of a month ("yyyy-MM"). */
 export const monthSpan = (month: string): Span => spanFor("month", `${month}-01`)
 
+/** The span to show once an expense is saved: a future one opens its own period, any other stays put. */
+export const spanAfterSaving = (span: Span, date: string, today: string): Span =>
+    date > today && (date < span.start || date > span.end) ? spanFor(span.kind, date) : span
+
 /** Short name of a span: "November", "2026", "10 to 16 Nov". */
 export function spanName(span: Span): string {
     const start = parseISO(span.start)
