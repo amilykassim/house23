@@ -3,6 +3,7 @@ import type { Booking } from "@/app/api/bookings/route"
 import type { GuideAccessEntry } from "@/app/api/guide-access/route"
 import type { Expense } from "@/lib/expenses"
 import type { PersonalExpense, StipendMonth } from "@/lib/personal"
+import type { MoneyMove } from "@/lib/money"
 import type { AdminNotification, NotificationDraft } from "@/lib/notifications"
 
 // All reads and writes of app data. Every function takes an optional `tx` so
@@ -374,6 +375,47 @@ export async function setStipendMonth(month: string, amountRwf: number | null, t
     }
 }
 
+// ── MoMo code, phone and bank ─────────────────────────────────
+
+const MOVE_COLUMNS = `id, seq, kind, amount_rwf AS "amountRwf", fee_rwf AS "feeRwf", date, name, category, counted`
+const toMove = (row: any): MoneyMove => ({ ...row, seq: Number(row.seq) })
+
+/** One money change at a time, until the transaction ends: each is checked against what is there. */
+export async function lockMoney(tx: Db): Promise<void> {
+    await tx.query(`SELECT pg_advisory_xact_lock(hashtext('money_moves'))`)
+}
+
+/** Every move, in the order they were saved. */
+export async function listMoneyMoves(tx: Db = db): Promise<MoneyMove[]> {
+    const { rows } = await tx.query(`SELECT ${MOVE_COLUMNS} FROM money_moves ORDER BY seq`)
+    return rows.map(toMove)
+}
+
+export async function insertMoneyMove(move: Omit<MoneyMove, "seq">, tx: Db = db): Promise<void> {
+    await tx.query(
+        `INSERT INTO money_moves (id, kind, amount_rwf, fee_rwf, date, name, category, counted) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::text[])`,
+        [move.id, move.kind, move.amountRwf, move.feeRwf, move.date, move.name, move.category, move.counted]
+    )
+}
+
+export async function updateMoneyMove(move: Pick<MoneyMove, "id" | "amountRwf" | "date" | "name" | "category">, tx: Db = db): Promise<void> {
+    await tx.query(`UPDATE money_moves SET amount_rwf = $2, date = $3, name = $4, category = $5 WHERE id = $1`, [
+        move.id, move.amountRwf, move.date, move.name, move.category,
+    ])
+}
+
+export async function deleteMoneyMove(id: string, tx: Db = db): Promise<void> {
+    await tx.query(`DELETE FROM money_moves WHERE id = $1`, [id])
+}
+
+/** Confirmed bookings whose guest paid to the MoMo code. */
+export async function listMomoPayments(tx: Db = db): Promise<{ id: string; totalRwf: number }[]> {
+    const { rows } = await tx.query(
+        `SELECT id, total_rwf AS "totalRwf" FROM bookings WHERE status = 'confirmed' AND momo_transaction_id <> '' ORDER BY id`
+    )
+    return rows
+}
+
 // ── Per-house settings ────────────────────────────────────────
 
 export type HouseSettingKey = "prices" | "photo-order" | "photo-categories" | "calendar-config" | "feed-reads" | "airbnb-links"
@@ -498,4 +540,10 @@ export async function getOrCreateAppSetting<T>(key: string, make: () => T, tx: D
     await tx.query(`INSERT INTO app_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING`, [key, JSON.stringify(make())])
     const saved = await tx.query(`SELECT value FROM app_settings WHERE key = $1`, [key])
     return saved.rows[0].value
+}
+
+/** The value saved under `key`, or null. */
+export async function getAppSetting<T>(key: string, tx: Db = db): Promise<T | null> {
+    const { rows } = await tx.query(`SELECT value FROM app_settings WHERE key = $1`, [key])
+    return rows[0]?.value ?? null
 }

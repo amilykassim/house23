@@ -123,3 +123,26 @@ CREATE TABLE IF NOT EXISTS app_settings (
     key   text PRIMARY KEY,
     value jsonb NOT NULL
 );
+
+-- Money as it moves from the MoMo code to the phone to the bank, and what is
+-- typed on the Bank transactions page. Expenses are not copied here: the page
+-- reads them from `expenses`. kind:
+--   'in' / 'out'  money in or out of the bank, typed by hand
+--   'set'         what the bank showed that day (amount_rwf is the balance)
+--   'code'        what the MoMo code showed (amount_rwf is the balance)
+--   'take'        MoMo code to phone      'back'  phone back to the code
+--   'send'        phone to bank; fee_rwf also left the phone
+-- `counted`: for 'set', that day's expenses the balance already includes; for
+-- 'code', the MoMo bookings it already includes.
+CREATE TABLE IF NOT EXISTS money_moves (
+    id         text PRIMARY KEY, -- made by the page, so a retry saves it once
+    seq        bigserial UNIQUE,
+    kind       text NOT NULL CHECK (kind IN ('in', 'out', 'set', 'code', 'take', 'back', 'send')),
+    amount_rwf integer NOT NULL CHECK (amount_rwf >= 0),
+    fee_rwf    integer NOT NULL DEFAULT 0 CHECK (fee_rwf >= 0),
+    date       date NOT NULL,
+    name       text NOT NULL DEFAULT '',
+    category   text NOT NULL DEFAULT '',
+    counted    text[] NOT NULL DEFAULT '{}',
+    created_at timestamptz NOT NULL DEFAULT now()
+);

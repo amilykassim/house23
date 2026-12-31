@@ -174,6 +174,7 @@ export function EarningsInsights({
     expenses = [],
     personal = NO_PERSONAL,
     unavailable = NO_UNAVAILABLE,
+    bank,
 }: {
     bookings: EarningsBooking[]
     expenses?: Expense[]
@@ -181,6 +182,8 @@ export function EarningsInsights({
     personal?: { expenses: PersonalExpense[]; stipends: StipendMonth[] }
     // Nights per house taken outside the bookings (manual blocks, Airbnb), for Empty nights
     unavailable?: Record<string, string[]>
+    // The bank's balance (null: never typed) and its latest line; without it (not loaded) there is no card
+    bank?: { balance: number | null; last?: { name: string; amount: number } }
 }) {
     // The view (period and house) lives in the URL, so coming back from a
     // detail page or reloading shows the same thing.
@@ -435,7 +438,7 @@ export function EarningsInsights({
                     )}
                 </div>
                 {/* Revenue − expenses = profit, for the chosen period */}
-                <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+                <div className={`mt-2 grid grid-cols-2 ${bank ? "lg:grid-cols-4" : "sm:grid-cols-3"} gap-3 sm:gap-4`}>
                     <div className="m-lift min-w-0 rounded-[20px] bg-[#F7F7F7] p-4 sm:p-5 flex flex-col gap-1">
                         <span className="text-[13px] font-semibold text-muted-foreground">Total revenue</span>
                         <span className="text-[19px] sm:text-[26px] leading-tight font-bold tracking-[-0.02em] text-foreground tabular-nums">
@@ -459,12 +462,33 @@ export function EarningsInsights({
                                     : `${plural(periodExpenses.length, "expense")}, mostly ${topCategory.toLowerCase()}`}
                         </Swap>
                     </div>
-                    <div className="m-lift col-span-2 sm:col-span-1 min-w-0 rounded-[20px] bg-foreground p-4 sm:p-5 flex flex-col gap-1">
+                    {bank && (
+                        <Link
+                            href={`/admin/insights/bank?back=${encodeURIComponent(viewQuery)}`}
+                            className="group m-lift min-w-0 rounded-[20px] bg-[#F7F7F7] p-4 sm:p-5 flex flex-col gap-1 hover:bg-[#F2F2F2]"
+                        >
+                            <span className="flex items-center justify-between gap-2 text-[13px] font-semibold text-muted-foreground">
+                                In the bank
+                                <ChevronRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-[3px]" />
+                            </span>
+                            <span className="text-[19px] sm:text-[26px] leading-tight font-bold tracking-[-0.02em] text-foreground tabular-nums">
+                                {bank.balance === null ? "Not set yet" : `${bank.balance < 0 ? "−" : ""}${money(Math.abs(bank.balance) * arrive)}`}
+                            </span>
+                            <span className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
+                                {bank.balance === null
+                                    ? "Tap to set your balance"
+                                    : bank.last
+                                        ? `last: ${bank.last.name} ${bank.last.amount < 0 ? "−" : "+"}${Math.abs(bank.last.amount).toLocaleString("en-US")}`
+                                        : "See all transactions"}
+                            </span>
+                        </Link>
+                    )}
+                    <div className={`m-lift ${bank ? "" : "col-span-2 sm:col-span-1 "}min-w-0 rounded-[20px] bg-foreground p-4 sm:p-5 flex flex-col gap-1`}>
                         <Swap swapKey={afterStipend} className="text-[13px] font-semibold text-background/75">
                             {profit < 0 ? "Loss" : "Profit"}
                             {afterStipend && <AfterPersonalTag onDark />}
                         </Swap>
-                        <span className="text-[26px] leading-tight font-bold tracking-[-0.02em] text-background tabular-nums">
+                        <span className={`${bank ? "text-[19px] sm:text-[26px]" : "text-[26px]"} leading-tight font-bold tracking-[-0.02em] text-background tabular-nums`}>
                             <Glide value={profit} trigger={afterStipend} arrive={arrive} signed />
                         </span>
                         <Swap swapKey={afterStipend} className="text-[13px] text-background/75">

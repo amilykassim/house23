@@ -28,6 +28,10 @@ export const forgetExpenses = () => void loaded.delete("/api/expenses")
 export const loadPersonal = <T,>(): Promise<T> => load("/api/personal-expenses")
 export const forgetPersonal = () => void loaded.delete("/api/personal-expenses")
 
+/** The MoMo code, the phone and the bank (MoneyData). Read afresh every time: bookings and expenses move it too. */
+export const loadMoney = <T,>(): Promise<T> =>
+    fetch("/api/money", { cache: "no-store" }).then((res) => (res.ok ? res.json() : Promise.reject(new Error(`/api/money: ${res.status}`))))
+
 /**
  * Nights each house cannot be booked outside the bookings list (manual blocks
  * and the Airbnb calendar), from /api/availability. Not kept in memory: the
