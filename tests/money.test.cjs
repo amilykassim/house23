@@ -11,7 +11,7 @@ const TODAY = "2026-12-20"
 const moves = (...list) =>
     list.map((m, i) => ({ id: `MM-test-${String(i + 1).padStart(4, "0")}`, seq: i + 1, feeRwf: 0, date: TODAY, name: m.kind, category: "", counted: [], ...m }))
 const expense = (id, amountRwf, date, more = {}) => ({ key: id, ids: [id], house: "all", category: "Cleaning", amountRwf, date, note: "", ...more })
-const at = (list, expenses = [], momo = []) => ledger({ today: TODAY, moves: list, expenses, momo })
+const at = (list, expenses = [], momo = [], personal = []) => ledger({ today: TODAY, moves: list, expenses, personal, momo })
 const brief = (rows) => rows.map((r) => [r.name, r.amount, r.after])
 
 test("nothing typed: no code or bank balance, nothing on the phone, no rows", () => {
@@ -49,7 +49,7 @@ test("an expense comes off the bank on its day; one ahead is shown and does not"
     assert.equal(now.bank, 465_000)
     assert.deepEqual(brief(now.rows), [["Rent", -100_000, null], ["Soap", -35_000, 465_000], ["Starting balance", 500_000, 500_000]])
     assert.deepEqual(now.rows.map((r) => r.soon), [true, false, false])
-    assert.equal(ledger({ today: "2026-12-21", moves: moves({ kind: "set", amountRwf: 500_000, date: "2026-12-10" }), expenses: [expense("EX-b", 100_000, "2026-12-21")], momo: [] }).bank, 400_000)
+    assert.equal(ledger({ today: "2026-12-21", moves: moves({ kind: "set", amountRwf: 500_000, date: "2026-12-10" }), expenses: [expense("EX-b", 100_000, "2026-12-21")], personal: [], momo: [] }).bank, 400_000)
 })
 
 test("expenses from before the first balance are not shown and do not come off", () => {
@@ -63,6 +63,19 @@ test("on the day the balance is typed: what was recorded before is in it, what i
     const now = at(moves(set), [expense("EX-before-1", 10_000, TODAY, { ids: ["EX-before-1", "EX-before-2"] }), expense("EX-after", 30_000, TODAY)])
     assert.equal(now.bank, 470_000)
     assert.deepEqual(brief(now.rows).map((r) => r[1]), [-30_000, 500_000])
+})
+
+test("a personal expense comes off like any other: after the first balance, on its day, once", () => {
+    const personal = [
+        { id: "PE-old", amountRwf: 9_000, date: "2026-12-09", note: "Before" },
+        { id: "PE-in", amountRwf: 8_000, date: TODAY, note: "In the balance" },
+        { id: "PE-new", amountRwf: 7_000, date: TODAY, note: "" },
+        { id: "PE-soon", amountRwf: 6_000, date: "2026-12-25", note: "Ahead" },
+    ]
+    const one = at(moves({ kind: "set", amountRwf: 100_000, counted: ["PE-in"] }), [], [], personal)
+    assert.equal(one.bank, 93_000)
+    assert.deepEqual(one.rows.map((r) => [r.name, r.category, r.amount, r.soon]), [["Ahead", "Personal", -6_000, true], ["Personal", "Personal", -7_000, false], ["Starting balance", "Balance", 100_000, false]].map((r) => (r[0] === "Starting balance" ? [r[0], "", r[2], r[3]] : r)))
+    assert.deepEqual(at([], [], [], personal).rows, [])
 })
 
 test("typing the balance again records the difference, and the new figure stands", () => {
@@ -107,10 +120,11 @@ test("the codes: MoMo take-out, the bank's template, and # escaped for the diall
 test("what is sent in: whole positive francs, a real day, a known category and kind", () => {
     const good = { amountRwf: 5000, date: "2026-12-01", name: "  Payout  ", category: "Payout" }
     assert.deepEqual(readBankLine("in", good), { kind: "in", amountRwf: 5000, date: "2026-12-01", name: "Payout", category: "Payout" })
-    for (const bad of [{ amountRwf: 0 }, { amountRwf: -1 }, { amountRwf: 1.5 }, { amountRwf: "5000" }, { amountRwf: 1e9 }, { date: "2026-02-30" }, { date: "" }, { category: "Personal" }]) {
+    for (const bad of [{ amountRwf: 0 }, { amountRwf: -1 }, { amountRwf: 1.5 }, { amountRwf: "5000" }, { amountRwf: 1e9 }, { date: "2026-02-30" }, { date: "" }, { category: "Stipend" }]) {
         assert.equal(typeof readBankLine("in", { ...good, ...bad }), "string", JSON.stringify(bad))
     }
-    assert.equal(typeof readBankLine("out", { ...good, category: "Personal" }), "object")
+    assert.equal(typeof readBankLine("out", { ...good, category: "Stipend" }), "object")
+    assert.equal(typeof readBankLine("out", { ...good, category: "Personal" }), "string", "recorded on Expenses, it comes off by itself")
     assert.equal(readNewMove({ kind: "set", amountRwf: 0 }).amountRwf, 0)
     assert.equal(typeof readNewMove({ kind: "take", amountRwf: 0 }), "string")
     assert.equal(typeof readNewMove({ kind: "steal", amountRwf: 5 }), "string")

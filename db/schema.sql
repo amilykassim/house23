@@ -126,7 +126,7 @@ CREATE TABLE IF NOT EXISTS app_settings (
 
 -- Money as it moves from the MoMo code to the phone to the bank, and what is
 -- typed on the Bank transactions page. Expenses are not copied here: the page
--- reads them from `expenses`. kind:
+-- reads them from `expenses` and `personal_expenses`. kind:
 --   'in' / 'out'  money in or out of the bank, typed by hand
 --   'set'         what the bank showed that day (amount_rwf is the balance)
 --   'code'        what the MoMo code showed (amount_rwf is the balance)

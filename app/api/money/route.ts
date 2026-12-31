@@ -8,6 +8,7 @@ import {
     listExpenses,
     listMomoPayments,
     listMoneyMoves,
+    listPersonalExpenses,
     lockMoney,
     updateMoneyMove,
 } from "@/lib/store"
@@ -43,9 +44,10 @@ async function read(tx: Db): Promise<MoneyData> {
     // One after another: a transaction has a single connection
     const moves = await listMoneyMoves(tx)
     const expenses = spanLines(await listExpenses(tx), ALL_TIME)
+    const personal = (await listPersonalExpenses(tx)).map(({ id, amountRwf, date, note }) => ({ id, amountRwf, date, note }))
     const momo = await listMomoPayments(tx)
     const setting = await getAppSetting<{ dial?: string }>("bank-dial", tx)
-    return { today: kigaliDay(Date.now()), moves, expenses, momo, bankDial: setting?.dial ?? null }
+    return { today: kigaliDay(Date.now()), moves, expenses, personal, momo, bankDial: setting?.dial ?? null }
 }
 
 /** Runs `change` alone, then answers with everything as it stands after it. */
@@ -107,7 +109,8 @@ export async function POST(request: NextRequest) {
         }
         if (move.kind === "code") counted = now.momo.map((b) => b.id)
         if (move.kind === "set") {
-            counted = [...new Set(now.expenses.filter((e) => e.date === now.today).flatMap((e) => e.ids.map(expenseGroupId)))]
+            const business = now.expenses.filter((e) => e.date === now.today).flatMap((e) => e.ids.map(expenseGroupId))
+            counted = [...new Set([...business, ...now.personal.filter((p) => p.date === now.today).map((p) => p.id)])]
         }
         await insertMoneyMove({ id: body.id, kind: move.kind, amountRwf, feeRwf, date: move.date ?? now.today, name: move.name, category: move.category, counted }, tx)
     })

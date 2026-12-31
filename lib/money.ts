@@ -1,12 +1,14 @@
 import { isValid, parseISO } from "date-fns"
 import { expenseGroupId } from "@/lib/expenses"
 import type { ExpenseLine } from "@/lib/expense-report"
+import type { PersonalExpense } from "@/lib/personal"
 
 // The money on the MoMo code, on the phone and in the bank. Pure: the page and
 // the API both work the figures out here, from the same rows, so they agree.
 //
 // The bank's own balance is only ever what was typed ("Set balance") plus what
-// was recorded after it: money in and out, sends from the phone, and expenses.
+// was recorded after it: money in and out, sends from the phone, and expenses,
+// business and personal.
 
 export type MoveKind = "in" | "out" | "set" | "code" | "take" | "back" | "send"
 
@@ -27,6 +29,7 @@ export interface MoneyData {
     today: string // yyyy-MM-dd in Kigali
     moves: MoneyMove[]
     expenses: ExpenseLine[]
+    personal: Pick<PersonalExpense, "id" | "amountRwf" | "date" | "note">[]
     /** Confirmed bookings a guest paid to the MoMo code */
     momo: { id: string; totalRwf: number }[]
     /** What the phone dials to send to the bank, "{amount}" where it goes; null until it is saved */
@@ -35,7 +38,7 @@ export interface MoneyData {
 
 export interface BankRow {
     id: string
-    kind: "in" | "out" | "set" | "send" | "expense"
+    kind: "in" | "out" | "set" | "send" | "expense" | "personal"
     date: string
     name: string
     category: string
@@ -47,6 +50,8 @@ export interface BankRow {
     /** Dated after today: not in the balance yet */
     soon: boolean
     expense?: ExpenseLine
+    /** For an expense: the note as written, "" when there is none */
+    note?: string
     /** For 'set': the balance that was typed */
     balance?: number
 }
@@ -56,8 +61,8 @@ export const BANK_FEE_RWF = 20
 /** The most one move can be */
 export const MOST_RWF = 99_999_999
 export const IN_CATEGORIES = ["Payout", "Guest payment", "Other money in"] as const
-// Business costs are not here: they are recorded on Expenses and come off by themselves
-export const OUT_CATEGORIES = ["Bank charges", "Cash withdrawal", "Personal", "Other money out"] as const
+// Business and personal expenses are not here: they are recorded on Expenses and come off by themselves
+export const OUT_CATEGORIES = ["Bank charges", "Cash withdrawal", "Stipend", "Other money out"] as const
 
 /** Takes money from the MoMo code to the phone. */
 export const codeDial = (amount: number) => `*182*8*2*2*${amount}#`
@@ -66,7 +71,7 @@ export const bankDialFor = (template: string | null, amount: number) => (templat
 /** The link that opens the phone's dialler; "#" has to be escaped in it. */
 export const telHref = (dial: string) => `tel:${encodeURIComponent(dial)}`
 
-export function ledger({ today, moves, expenses, momo }: Pick<MoneyData, "today" | "moves" | "expenses" | "momo">): {
+export function ledger({ today, moves, expenses, personal, momo }: Omit<MoneyData, "bankDial">): {
     /** null until a balance was typed */
     code: number | null
     phone: number
@@ -137,6 +142,25 @@ export function ledger({ today, moves, expenses, momo }: Pick<MoneyData, "today"
                 after: null,
                 soon: e.date > today,
                 expense: e,
+                note: e.note,
+            },
+        })
+    }
+    for (const p of personal) {
+        lines.push({
+            spot: spot(p.date, (s) => s.counted.includes(p.id)),
+            seq: 0,
+            row: {
+                id: p.id,
+                kind: "personal",
+                date: p.date,
+                name: p.note || "Personal",
+                category: "Personal",
+                amount: -p.amountRwf,
+                fee: 0,
+                after: null,
+                soon: p.date > today,
+                note: p.note,
             },
         })
     }
@@ -149,7 +173,7 @@ export function ledger({ today, moves, expenses, momo }: Pick<MoneyData, "today"
             row.name = bank === null ? "Starting balance" : "Balance corrected"
             row.amount = (row.balance ?? 0) - (bank ?? 0)
             bank = row.balance ?? 0
-        } else if (row.kind === "expense" && (first === null || bank === null)) {
+        } else if ((row.kind === "expense" || row.kind === "personal") && (first === null || bank === null)) {
             // Spent before the first balance was typed: that balance already has it
             continue
         } else if (bank !== null && !row.soon) {

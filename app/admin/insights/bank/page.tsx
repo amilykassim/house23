@@ -10,7 +10,7 @@ import { Collapse, Skeleton, rise, undoable, useCountUp, useTween } from "@/comp
 import { MoveMoney, Reel, newMoveId, recallMove, rememberMove, savedMove, useFly, type Move } from "@/components/move-money"
 import { PillMenu } from "@/components/pill-menu"
 import { SegmentedControl } from "@/components/segmented-control"
-import { forgetExpenses, loadMoney } from "@/lib/admin-data"
+import { forgetExpenses, forgetPersonal, loadMoney } from "@/lib/admin-data"
 import { NO_FILTER, bankList, bankTotals, isFiltered, type BankFilter, type BankSort, type BankType } from "@/lib/bank-list"
 import { EXPENSE_CATEGORIES } from "@/lib/expenses"
 import { BANK_FEE_RWF, IN_CATEGORIES, MOST_RWF, OUT_CATEGORIES, ledger, type BankRow, type MoneyData } from "@/lib/money"
@@ -130,7 +130,7 @@ function BankTransactions() {
     const { code, phone, bank, rows } = useMemo(
         () =>
             data
-                ? ledger({ ...data, moves: data.moves.filter((m) => !gone.includes(m.id)), expenses: data.expenses.filter((e) => !gone.includes(e.key)) })
+                ? ledger({ ...data, moves: data.moves.filter((m) => !gone.includes(m.id)), expenses: data.expenses.filter((e) => !gone.includes(e.key)), personal: data.personal.filter((e) => !gone.includes(e.id)) })
                 : { code: null, phone: 0, bank: null, rows: [] as BankRow[] },
         [data, gone]
     )
@@ -234,7 +234,7 @@ function BankTransactions() {
             mode: "edit",
             row,
             amount: francs(row.kind === "set" ? row.balance ?? 0 : Math.abs(row.amount)),
-            name: row.kind === "expense" ? row.expense?.note ?? "" : row.name,
+            name: row.note ?? row.name,
             date: row.date,
             category: row.category,
         })
@@ -253,6 +253,11 @@ function BankTransactions() {
             // The same edit as on Expenses: every house's share changes together
             const got = await send({ method: "PATCH", body: JSON.stringify({ ids: row.expense.ids, note: draft.name, date: draft.date, category: draft.category, amountRwf }) }, "/api/expenses")
             forgetExpenses()
+            if (typeof got === "string") failure = got
+            else await load()
+        } else if (row?.kind === "personal") {
+            const got = await send({ method: "PATCH", body: JSON.stringify({ id: row.id, note: draft.name, date: draft.date, amountRwf }) }, "/api/personal-expenses")
+            forgetPersonal()
             if (typeof got === "string") failure = got
             else await load()
         } else {
@@ -286,7 +291,7 @@ function BankTransactions() {
             setLeaving(null)
             const putBack = () => setGone((ids) => ids.filter((id) => id !== row.id))
             undoable({
-                title: row.kind === "expense" ? "Expense deleted" : "Transaction deleted",
+                title: row.note !== undefined ? "Expense deleted" : "Transaction deleted",
                 description: `${row.name} · ${signed(row.amount)} RWF`,
                 undo: putBack,
                 send: async () => {
@@ -301,7 +306,9 @@ function BankTransactions() {
                         }
                         forgetExpenses()
                     } else {
-                        const got = await send({ method: "DELETE", keepalive: true }, `/api/money?id=${encodeURIComponent(row.id)}`)
+                        const from = row.kind === "personal" ? "/api/personal-expenses" : "/api/money"
+                        const got = await send({ method: "DELETE", keepalive: true }, `${from}?id=${encodeURIComponent(row.id)}`)
+                        if (row.kind === "personal") forgetPersonal()
                         if (typeof got === "string") failure = got
                     }
                     await load()
@@ -510,7 +517,7 @@ function BankTransactions() {
                                 className="p-[18px] rounded-[20px] bg-[#F7F7F7] flex flex-col gap-3"
                             >
                                 <h2 className="text-base font-bold text-foreground">
-                                    {editing.mode === "in" ? "Add money in" : editing.mode === "out" ? "Add money out" : editing.mode === "set" ? "Set balance" : editing.row?.kind === "expense" ? "Edit expense" : "Edit transaction"}
+                                    {editing.mode === "in" ? "Add money in" : editing.mode === "out" ? "Add money out" : editing.mode === "set" ? "Set balance" : editing.row?.note !== undefined ? "Edit expense" : "Edit transaction"}
                                 </h2>
                                 <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-4 gap-2.5">
                                     <label className={FIELD}>
@@ -558,7 +565,7 @@ function BankTransactions() {
                                             ? `Adds a correction of ${signed(typedBalance)} RWF`
                                             : editing.row?.kind === "send"
                                                 ? `${editing.row.fee} RWF fee. Delete it to put the money back on your phone.`
-                                                : editing.row?.kind === "expense"
+                                                : editing.row?.note !== undefined
                                                     ? "Changes on Expenses too"
                                                     : ""}
                                     </span>

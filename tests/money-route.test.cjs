@@ -37,7 +37,7 @@ before(async () => {
     await sql(schema) // db:setup is safe to run again
 })
 beforeEach(async () => {
-    if (TEST_DB) await sql(`TRUNCATE money_moves, expenses, bookings, app_settings`)
+    if (TEST_DB) await sql(`TRUNCATE money_moves, personal_expenses, stipend_months, expenses, bookings, app_settings`)
 })
 after(async () => {
     if (TEST_DB) await sql(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`)
@@ -149,6 +149,23 @@ dbTest("an expense already recorded today is in the balance typed today; one dat
     assert.deepEqual(await get(), [null, 0, 495_000])
 })
 
+dbTest("a personal expense recorded on Expenses comes off the bank; edited or deleted, the bank follows; business totals don't move", async () => {
+    const personal = (method, body, query = "") => call("personal-expenses", method, body, { query })
+    await personal("POST", { amountRwf: 9_000, date: TODAY, note: "Before the balance" })
+    await personal("POST", { amountRwf: 9_000, date: dayFrom(-5), note: "Long before" })
+    await post({ kind: "set", amountRwf: 500_000 })
+    assert.deepEqual(await get(), [null, 0, 500_000])
+    const { id: pe } = (await personal("POST", { amountRwf: 40_000, date: TODAY, note: "Groceries" })).json.expense
+    assert.deepEqual(await get(), [null, 0, 460_000])
+    await personal("PATCH", { id: pe, amountRwf: 45_000, date: TODAY, note: "Groceries" })
+    assert.deepEqual(await get(), [null, 0, 455_000])
+    assert.equal(await require("../lib/store.ts").sumExpenses("2000-01-01", "2100-01-01"), 0)
+    await personal("PUT", { month: TODAY.slice(0, 7), amountRwf: 300_000 })
+    assert.deepEqual(await get(), [null, 0, 455_000], "the stipend is not an expense recorded")
+    await personal("DELETE", undefined, `?id=${pe}`)
+    assert.deepEqual(await get(), [null, 0, 500_000])
+})
+
 dbTest("a Pennywise expense comes off too, once, however often it is sent", async () => {
     await post({ kind: "set", amountRwf: 500_000 })
     const { NextRequest } = require("next/server")
@@ -217,6 +234,6 @@ dbTest("moving money leaves expenses, bookings and what Pennywise reads as they 
     await post({ kind: "code", amountRwf: 10_000 })
     await post({ kind: "take", amountRwf: 10_000 })
     await post({ kind: "send", amountRwf: 9_980 })
-    await post({ kind: "out", amountRwf: 1_000, date: TODAY, name: "", category: "Personal" })
+    await post({ kind: "out", amountRwf: 1_000, date: TODAY, name: "", category: "Stipend" })
     assert.equal(await all(), was)
 })
