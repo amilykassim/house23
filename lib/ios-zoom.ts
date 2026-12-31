@@ -20,14 +20,29 @@ export function withoutAutoZoom(content: string): string {
 }
 
 /**
- * Adds the limit to the page's viewport tag on iOS; the returned function
- * puts the tag back as it was (on leaving the back office).
+ * Adds the limit to the page's viewport tag on iOS and keeps it there: Next.js
+ * puts in a fresh tag, without it, while a page loads and on every move to
+ * another page. The returned function stops that and puts the tag back as it
+ * was (on leaving the back office).
  */
 export function preventIOSAutoZoom(doc: Document, nav: Navigator): () => void {
     if (!isIOS(nav.userAgent, nav.platform, nav.maxTouchPoints ?? 0)) return () => {}
-    const meta = doc.querySelector<HTMLMetaElement>('meta[name="viewport"]')
-    if (!meta) return () => {}
-    const before = meta.getAttribute("content") ?? ""
-    meta.setAttribute("content", withoutAutoZoom(before || "width=device-width, initial-scale=1"))
-    return () => meta.setAttribute("content", before)
+    let undo = () => {}
+    const limit = () => {
+        const meta = doc.querySelector<HTMLMetaElement>('meta[name="viewport"]')
+        if (!meta) return
+        const before = meta.getAttribute("content") ?? ""
+        const limited = withoutAutoZoom(before || "width=device-width, initial-scale=1")
+        // Already there: also what stops our own change from setting this off again
+        if (before === limited) return
+        meta.setAttribute("content", limited)
+        undo = () => meta.setAttribute("content", before)
+    }
+    limit()
+    const watcher = typeof MutationObserver === "undefined" ? null : new MutationObserver(limit)
+    watcher?.observe(doc.head, { childList: true, subtree: true, attributes: true, attributeFilter: ["content"] })
+    return () => {
+        watcher?.disconnect()
+        undo()
+    }
 }

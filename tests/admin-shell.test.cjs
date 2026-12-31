@@ -54,6 +54,43 @@ test("no viewport tag: nothing to do, nothing breaks", () => {
     assert.doesNotThrow(undo)
 })
 
+test("on an iPhone the limit comes back when Next.js swaps in a fresh tag, until the back office is left", () => {
+    const PLAIN = "width=device-width, initial-scale=1"
+    const watchers = new Set()
+    globalThis.MutationObserver = class {
+        constructor(run) {
+            this.run = run
+        }
+        observe() {
+            watchers.add(this)
+        }
+        disconnect() {
+            watchers.delete(this)
+        }
+    }
+    try {
+        const tag = (content) => ({ content, sets: 0, getAttribute() { return this.content }, setAttribute(_, v) { this.content = v; this.sets++ } })
+        let meta = null
+        const doc = { head: {}, querySelector: () => meta }
+        const change = () => watchers.forEach((w) => w.run())
+        const undo = preventIOSAutoZoom(doc, { userAgent: IPHONE, platform: "iPhone", maxTouchPoints: 5 })
+        for (let page = 0; page < 3; page++) {
+            meta = tag(PLAIN) // the first one may come late, too
+            change()
+            change() // our own edit is seen as a change: it must not go round again
+            assert.equal(meta.content, `${PLAIN}, maximum-scale=1`)
+            assert.equal(meta.sets, 1)
+        }
+        undo()
+        assert.equal(meta.content, PLAIN)
+        assert.equal(watchers.size, 0)
+        preventIOSAutoZoom(doc, { userAgent: ANDROID, platform: "Linux armv8l", maxTouchPoints: 5 })
+        assert.equal(watchers.size, 0, "Android is not watched")
+    } finally {
+        delete globalThis.MutationObserver
+    }
+})
+
 const layout = () => require("fs").readFileSync(require("path").join(__dirname, "../app/admin/layout.tsx"), "utf8")
 
 test("shell: the iPhone fix runs once and is undone on leaving", () => {
