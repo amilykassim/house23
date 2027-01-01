@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { Poppins, Cormorant_Garamond, Dancing_Script, Caveat } from 'next/font/google'
 import localFont from 'next/font/local'
 import { Analytics } from '@vercel/analytics/next'
 import { ThemeProvider } from '@/components/theme-provider'
@@ -6,11 +7,37 @@ import { AmbientSoundProvider } from '@/components/ambient-sound'
 import { Toaster } from 'sonner'
 import './globals.css'
 
+const poppins = Poppins({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-sans"
+});
+
+const cormorant = Cormorant_Garamond({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-serif"
+});
+
+const dancingScript = Dancing_Script({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-brand"
+});
+
+const caveat = Caveat({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-doodle"
+});
+
+// The back office's sign-in page and pop-ups (see globals.css); the website doesn't use it
 const grotesk = localFont({
   src: './fonts/OverusedGrotesk-VF.woff2',
   weight: '300 900',
-  variable: '--font-sans',
+  variable: '--font-grotesk',
   display: 'swap',
+  preload: false,
 })
 
 export const metadata: Metadata = {
@@ -46,9 +73,9 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en" className={`${grotesk.variable} dark`} suppressHydrationWarning>
+    <html lang="en" className={`${poppins.variable} ${cormorant.variable} ${dancingScript.variable} ${caveat.variable} ${grotesk.variable}`} suppressHydrationWarning>
       <body className="font-sans antialiased">
-        <ThemeProvider attribute="class" defaultTheme="dark" forcedTheme="dark" enableSystem={false} storageKey="theme">
+        <ThemeProvider>
           <AmbientSoundProvider>
             {children}
             <Toaster position="top-right" toastOptions={{ className: '!bg-card !text-foreground !border-border' }} />

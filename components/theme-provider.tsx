@@ -2,24 +2,31 @@
 
 import * as React from 'react'
 import { usePathname } from 'next/navigation'
-import {
-  ThemeProvider as NextThemesProvider,
-  type ThemeProviderProps,
-} from 'next-themes'
+import { ThemeProvider as NextThemesProvider } from 'next-themes'
+import { themeFor, THEMES, THEME_STORAGE_KEY, DEFAULT_THEME } from '@/lib/site-theme'
 
 /**
- * next-themes 0.4.x injects an inline <script> to prevent FOUC.
- * React 19 warns about <script> tags rendered inside components.
- * This wrapper suppresses the warning until next-themes ships a fix.
+ * Picks the theme for the page being shown (lib/site-theme.ts): visitors switch
+ * the website between day and dark; the back office and its sign-in page each
+ * have one fixed look.
+ *
+ * The key starts next-themes afresh when someone crosses between the website
+ * and the back office. Without it, next-themes remembers "forced" as the theme
+ * and the visitor's own choice is lost until they reload.
  */
-export function ThemeProvider({ children, ...props }: ThemeProviderProps) {
-  // The back office (/admin and below) is light; everything else keeps the
-  // theme the layout asks for.
-  const pathname = usePathname()
-  const isBackOffice = pathname === '/admin' || pathname.startsWith('/admin/')
+export function ThemeProvider({ children }: { children: React.ReactNode }) {
+  const { area, forcedTheme } = themeFor(usePathname())
 
   return (
-    <NextThemesProvider {...props} forcedTheme={isBackOffice ? 'light' : props.forcedTheme}>
+    <NextThemesProvider
+      key={area}
+      attribute="class"
+      themes={[...THEMES]}
+      defaultTheme={DEFAULT_THEME}
+      forcedTheme={forcedTheme}
+      enableSystem={false}
+      storageKey={THEME_STORAGE_KEY}
+    >
       {children}
     </NextThemesProvider>
   )
