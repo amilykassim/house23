@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation"
 import {
     ArrowLeft,
     BedDouble,
+    ArrowRight,
     BookOpen,
     CalendarDays,
     Car,
@@ -54,6 +55,11 @@ import s from "./stay.module.css"
 
 const WHY_ICONS = { sparkle: KeyRound, location: MapPin, calendar: CalendarDays, lock: Lock, workspace: Laptop, gamepad: Gamepad2 }
 const NEAR_ICONS = { bed: BedDouble, bakery: Croissant, basket: ShoppingBasket, food: UtensilsCrossed, events: Landmark, plane: Plane }
+/** Each house as the other one's page shows it: an upright photo for phones, a wide one from 900px */
+const OTHER_PHOTOS: Record<string, { tall: string; wide: string }> = {
+    "house-23": { tall: "/images/EMMA9964.jpg", wide: "/images/EMMA9952.JPG" },
+    "house-22": { tall: "/images/AXX_9516.JPG", wide: "/images/AXX_9571.JPG" },
+}
 const REVIEWS_ON_AIRBNB = "https://www.airbnb.com/rooms/1386016117652787910/reviews"
 const HOST_REVIEWS = houses.find((h) => h.slug === "house-23")!.reviewCount
 
@@ -543,15 +549,20 @@ export function HouseView({ house, photos }: { house: HouseData; photos: HousePh
                         <section>
                             <h2>Our other home</h2>
                             <Link href={`/house/${other.slug}`} className={s.other}>
-                                <Image src={other.heroImage} alt="" width={112} height={140} sizes="256px" />
+                                <Image className={s.tall} src={OTHER_PHOTOS[other.slug].tall} alt="" fill sizes="(min-width: 700px) 700px, 100vw" />
+                                <Image className={s.wide} src={OTHER_PHOTOS[other.slug].wide} alt="" fill sizes="700px" />
                                 <div>
                                     <strong>{other.name}</strong>
-                                    <p>{other.highlights[1].title}</p>
+                                    <p>
+                                        <Star size={14} fill="currentColor" /> {other.rating} · {other.reviewCount} reviews
+                                    </p>
                                     <p>
                                         <b>${prices?.[other.slug]?.pricePerNight ?? other.pricePerNight}</b> a night
                                     </p>
                                 </div>
-                                <ChevronRight size={20} />
+                                <i>
+                                    <ArrowRight size={20} strokeWidth={1.8} />
+                                </i>
                             </Link>
                         </section>
                     )}

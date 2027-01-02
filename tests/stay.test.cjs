@@ -236,6 +236,26 @@ test("places nearby: nearest first, each with a picture and a few words; Velvet 
     for (const p of getHouseBySlug("house-23").nearbyPlaces) assert.ok(p.about && icons.includes(`${p.icon}:`), p.name)
 })
 
+test("our other home: one big photo with the name, rating and the live price, still a link to that house", () => {
+    const page = read("components/stay/house-view.tsx")
+    const card = page.slice(page.indexOf("<h2>Our other home</h2>"), page.indexOf("</section>", page.indexOf("<h2>Our other home</h2>")))
+    for (const has of ["href={`/house/${other.slug}`}", "{other.name}", "{other.rating} · {other.reviewCount} reviews", "prices?.[other.slug]?.pricePerNight ?? other.pricePerNight"]) assert.ok(card.includes(has), has)
+    assert.doesNotMatch(card, /highlights|heroImage/)
+    // every house has its two photos, and the files are there, letter case included
+    const { houses } = require("../lib/houses.ts")
+    const files = fs.readdirSync(path.join(ROOT, "public/images"))
+    const block = page.slice(page.indexOf("const OTHER_PHOTOS"), page.indexOf("const REVIEWS_ON_AIRBNB"))
+    for (const h of houses) {
+        const line = block.split("\n").find((l) => l.includes(`"${h.slug}"`))
+        const photos = [...line.matchAll(/\/images\/([^"]+)/g)].map((m) => m[1])
+        assert.equal(photos.length, 2)
+        for (const p of photos) {
+            assert.ok(files.includes(p), p)
+            assert.ok(h.allPhotos.some((x) => x.src === `/images/${p}`), `${p} is a photo of ${h.name}`)
+        }
+    }
+})
+
 test("the check-in row is worded kindly, and its times come from the one place they are kept", () => {
     const page = read("components/stay/house-view.tsx")
     assert.ok(page.includes('title: "Check-in and check-out", text: `Check in from ${CHECK_IN_TIME} and check out by ${CHECKOUT_TIME}.`, href: "/check-in-check-out"'))
