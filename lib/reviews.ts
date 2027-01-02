@@ -395,3 +395,18 @@ export const reviews: Review[] = [
 export function reviewsFor(slug: string): Review[] {
   return slug === "house-23" ? reviews : reviews.filter((r) => !/house\s*23/i.test(r.text))
 }
+
+/** A review with its best line, in the guest's own words, which the page shows large. */
+export type Voice = Review & { quote: string }
+
+const QUOTES: [id: number, quote: string][] = [
+  [3, "The place is gorgeous! Well kept and in a nice quiet area, perfect for morning walks, or just a quiet stay."],
+  [2, "Staying there truly felt like being at home."],
+  [1, "The house is beautifully designed with small touches that makes the place very elegant."],
+  [8, "Second time staying at House 23, so might as well say it's a favorite now."],
+]
+
+export function voicesFor(slug: string): Voice[] {
+  const shown = reviewsFor(slug)
+  return QUOTES.flatMap(([id, quote]) => shown.filter((r) => r.id === id).map((r) => ({ ...r, quote })))
+}

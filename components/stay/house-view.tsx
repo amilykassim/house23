@@ -8,6 +8,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
     ArrowLeft,
+    ArrowUpRight,
     BedDouble,
     ArrowRight,
     BookOpen,
@@ -39,7 +40,7 @@ import {
 } from "lucide-react"
 import { houses, type HouseData, type HousePhoto } from "@/lib/houses"
 import { NOT_INCLUDED, amenitiesFor, amenityCount } from "@/lib/amenities"
-import { reviewsFor } from "@/lib/reviews"
+import { reviewsFor, voicesFor, type Voice } from "@/lib/reviews"
 import { savingsPercent } from "@/lib/pricing"
 import { tallOf } from "@/lib/photo-sizes"
 import { usePolling } from "@/lib/use-polling"
@@ -51,6 +52,7 @@ import { Roll, Sheet, Toast, useSaid, Words } from "./bits"
 import { boxOf, calm, flyPhoto, takeCard } from "./fly"
 import { stayFonts } from "./fonts"
 import PhotoBloom, { PHOTO_SIZES, type PhotoBloomHandle } from "./photo-bloom"
+import Voices from "./voices"
 import s from "./stay.module.css"
 
 const WHY_ICONS = { sparkle: KeyRound, location: MapPin, calendar: CalendarDays, lock: Lock, workspace: Laptop, gamepad: Gamepad2 }
@@ -93,6 +95,7 @@ export function HouseView({ house, photos }: { house: HouseData; photos: HousePh
     const [booking, setBooking] = useState(false)
     const [bloom, setBloom] = useState<{ start: number } | null>(null)
     const [list, setList] = useState<"amenities" | "reviews" | null>(null)
+    const [voice, setVoice] = useState<Voice | null>(null)
     const [at, setAt] = useState(0)
     const [solid, setSolid] = useState(false)
     const [leaf, setLeaf] = useState(false)
@@ -171,7 +174,7 @@ export function HouseView({ house, photos }: { house: HouseData; photos: HousePh
         return () => window.removeEventListener("popstate", onPop)
     }, [])
     // The page behind stays where it is
-    const covered = booking || !!bloom || !!list
+    const covered = booking || !!bloom || !!list || !!voice
     useEffect(() => {
         if (!covered) return
         const html = document.documentElement
@@ -440,24 +443,26 @@ export function HouseView({ house, photos }: { house: HouseData; photos: HousePh
                         </button>
                     </section>
 
-                    <section id="reviews">
-                        <h2>
-                            {mine ? (
-                                <>
-                                    <Star size={20} fill="currentColor" /> {house.rating} · {house.reviewCount} reviews
-                                </>
-                            ) : (
-                                "What Deborah’s guests say"
-                            )}
-                        </h2>
-                        <div className={s.reviews}>
-                            {reviews.slice(0, 6).map((r) => (
-                                <ReviewCard key={r.id} r={r} />
-                            ))}
-                        </div>
-                        <button type="button" className={s.soft} onClick={() => setList("reviews")}>
-                            Show all reviews
-                        </button>
+                    <section id="reviews" className={s.said}>
+                        {mine && (
+                            <div className={s.fiveStars} aria-hidden="true">
+                                {[1, 2, 3, 4, 5].map((n) => (
+                                    <Star key={n} size={18} fill="currentColor" />
+                                ))}
+                            </div>
+                        )}
+                        <h2>{mine ? `${house.rating} · ${house.reviewCount} reviews` : "What Deborah’s guests say"}</h2>
+                        <Voices voices={voicesFor(house.slug)} onRead={setVoice} />
+                        {mine ? (
+                            <a className={s.airbnb} href={REVIEWS_ON_AIRBNB} target="_blank" rel="noopener noreferrer">
+                                Verify our reviews on Airbnb <ArrowUpRight size={18} strokeWidth={2.2} aria-hidden="true" />
+                            </a>
+                        ) : (
+                            // the Airbnb page is House 23's, so this house keeps its list here
+                            <button type="button" className={s.soft} onClick={() => setList("reviews")}>
+                                Show all reviews
+                            </button>
+                        )}
                     </section>
 
                     <section id="location">
@@ -637,17 +642,20 @@ export function HouseView({ house, photos }: { house: HouseData; photos: HousePh
                 </Sheet>
             )}
             {list === "reviews" && (
-                <Sheet label={mine ? `${house.rating} · ${house.reviewCount} reviews` : "What Deborah’s guests say"} tall onClosed={() => setList(null)}>
+                <Sheet label="What Deborah’s guests say" tall onClosed={() => setList(null)}>
                     <div className={s.allReviews}>
                         {reviews.map((r) => (
                             <ReviewCard key={r.id} r={r} />
                         ))}
                     </div>
-                    {mine && (
-                        <a className={s.link} href={REVIEWS_ON_AIRBNB} target="_blank" rel="noopener noreferrer">
-                            See them on Airbnb
-                        </a>
-                    )}
+                </Sheet>
+            )}
+            {voice && (
+                <Sheet label={voice.name} onClosed={() => setVoice(null)}>
+                    <p className={s.voiceFrom}>
+                        {voice.location} · {voice.date}
+                    </p>
+                    <p className={s.body}>{voice.text}</p>
                 </Sheet>
             )}
 

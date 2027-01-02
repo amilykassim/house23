@@ -284,6 +284,27 @@ test("reviews and amenities are the ones shown before; House 22 has its game roo
     assert.equal(amenityCount("house-23"), all("house-23").length - amenitiesFor("house-23").find((c) => c.name === NOT_INCLUDED).items.length)
 })
 
+test("reviews, one at a time: each large line is the guest's own words, and none about House 23 is under House 22", () => {
+    const { voicesFor, reviews } = require("../lib/reviews.ts")
+    assert.deepEqual(voicesFor("house-23").map((v) => v.name), ["Lisa", "Estelle", "Linda", "Elvis"])
+    assert.deepEqual(voicesFor("house-22").map((v) => v.name), ["Lisa", "Estelle", "Linda"])
+    for (const v of voicesFor("house-23")) {
+        assert.ok(v.text.includes(v.quote), v.name)
+        assert.equal(v.text, reviews.find((r) => r.id === v.id).text)
+    }
+})
+
+test("House 23 sends guests to its reviews on Airbnb, in Airbnb's red; House 22, which that page isn't about, keeps its list", () => {
+    const page = read("components/stay/house-view.tsx")
+    const part = page.slice(page.indexOf('id="reviews"'), page.indexOf('id="location"'))
+    const [airbnb, list] = part.slice(part.indexOf("{mine ? (")).split(") : (")
+    assert.match(airbnb, /className=\{s\.airbnb\} href=\{REVIEWS_ON_AIRBNB\} target="_blank" rel="noopener noreferrer"/)
+    assert.match(airbnb, /Verify our reviews on Airbnb/)
+    assert.match(list, /setList\("reviews"\)[^]*Show all reviews/)
+    assert.ok(page.includes("https://www.airbnb.com/rooms/1386016117652787910/reviews"))
+    assert.match(read("components/stay/stay.module.css"), /\.airbnb \{[^}]*background: #ff385c/)
+})
+
 // ---------- the photos ----------
 function sizeOf(file) {
     const b = fs.readFileSync(path.join(ROOT, "public", file))
