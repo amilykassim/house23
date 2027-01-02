@@ -2,7 +2,7 @@ import { WHATSAPP_NUMBER } from "@/lib/guest-stay"
 import { stayFonts } from "./fonts"
 import s from "./stay.module.css"
 
-/** The end of a house's page: two quiet lines. The information pages keep the full footer, with every link. */
+/** The end of a house's page: two quiet lines. The information pages' footer (components/footer.tsx) adds FAQ, Privacy and Terms. */
 export function StayFoot() {
     return (
         <footer className={`${s.tokens} ${stayFonts} ${s.foot}`}>

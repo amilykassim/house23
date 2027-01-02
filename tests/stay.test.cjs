@@ -194,9 +194,20 @@ test("a house's page ends with two quiet lines: the name, WhatsApp and Instagram
     assert.equal(stay.WHATSAPP_NUMBER, "250788459885")
 })
 
-test("the information pages keep the full footer, the only way to Privacy, Terms and FAQ", () => {
-    for (const p of ["cancellation-policy", "check-in-check-out", "faq", "house-guide", "house-rules", "privacy-policy", "terms-of-service"]) assert.match(read(`app/${p}/page.tsx`), /<Footer \/>/, p)
-    for (const h of ["/privacy-policy", "/terms-of-service", "/faq", "/house-guide"]) assert.ok(read("components/footer.tsx").includes(h), h)
+const INFO = ["cancellation-policy", "check-in-check-out", "faq", "house-guide", "house-rules", "privacy-policy", "terms-of-service"]
+
+test("the information pages end with the simple footer, and it still leads to FAQ, Privacy and Terms", () => {
+    const { Footer } = require("../components/footer.tsx")
+    const html = require("react-dom/server").renderToStaticMarkup(require("react").createElement(Footer))
+    assert.deepEqual([...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]), ["https://wa.me/250788459885", "https://www.instagram.com/velstays/", "/faq", "/privacy-policy", "/terms-of-service"])
+})
+
+test("every information page has the footer, and can be reached from a house's page or the footer", () => {
+    const ways = read("components/stay/house-view.tsx") + read("components/footer.tsx")
+    for (const p of INFO) {
+        assert.match(read(`app/${p}/page.tsx`), /<Footer \/>/, p)
+        assert.ok(ways.includes(`"/${p}"`), p)
+    }
 })
 
 test("House 23 shows 78 reviews, and the host's count follows it", () => {
