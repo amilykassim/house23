@@ -1,4 +1,4 @@
-// Guest calendar (components/booking-card.tsx): after picking a check-in, the
+// Guest calendar (lib/date-ranges.ts): after picking a check-in, the
 // first taken night after it can still be chosen as the checkout, because the
 // guest leaves that morning. Every other taken night stays greyed out, and so
 // does every day after it: a stay can never run over a taken night.
@@ -99,7 +99,7 @@ test("control: with no check-in picked, every taken night is disabled (as before
     for (const day of taken) assert.equal(isUnpickable(day, taken, null), true, day)
 })
 
-// Renders the real react-day-picker with the same matchers booking-card passes
+// Renders the real react-day-picker with the matchers the guest calendar was built on
 function renderDecember(checkoutOnly) {
     const key = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
     const html = renderToStaticMarkup(

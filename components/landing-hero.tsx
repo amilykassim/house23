@@ -6,6 +6,7 @@ import Link from "next/link"
 import { motion, useMotionValue, useSpring, useTransform } from "motion/react"
 import { Star, ArrowUpRight } from "lucide-react"
 import { houses } from "@/lib/houses"
+import { rememberCard } from "@/components/stay/fly"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { SlidingHighlight } from "@/components/sliding-highlight"
 import { AmbientSoundToggle } from "@/components/ambient-sound"
@@ -73,6 +74,7 @@ function MobileCard({ house, index, dynamicPrice }: { house: HouseDataType; inde
       <div className="relative rounded-2xl overflow-hidden ring-1 ring-black/5 dark:ring-white/5">
         <Link
           href={`/house/${house.slug}`}
+          onClick={(e) => rememberCard(house.slug, house.heroImage, e.currentTarget)}
           className="block relative aspect-3/4"
           aria-label={`Explore ${house.name}`}
         >
@@ -166,6 +168,7 @@ function DesktopCard({
       >
         <Link
           href={`/house/${house.slug}`}
+          onClick={(e) => rememberCard(house.slug, house.heroImage, e.currentTarget)}
           className="block relative aspect-4/5"
           aria-label={`Explore ${house.name}`}
         >
