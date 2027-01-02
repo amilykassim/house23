@@ -171,7 +171,7 @@ test("the page: no way to like a house, an email field that says what it is for,
     const view = read("components/stay/house-view.tsx")
     const flow = read("components/stay/booking-flow.tsx")
     assert.doesNotMatch(view + flow, /\bHeart\b|[Ll]iked/)
-    assert.match(flow, /label="Email for your confirmation" name="email"/)
+    assert.match(flow, /label="Email for your booking confirmation" name="email"/)
     for (const id of ["photos", "amenities", "reviews", "location", "booking"]) assert.ok(view.includes(`id="${id}"`), id)
     for (const href of ["/check-in-check-out", "/house-rules", "/cancellation-policy", "/house-guide"]) assert.ok(view.includes(`"${href}"`), href)
 })

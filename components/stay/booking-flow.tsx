@@ -282,7 +282,7 @@ export function BookingFlow({
                             Who is <em>staying?</em>
                         </h3>
                         <Field label="Your name" name="name" value={form.name} error={errors.name} onChange={type("name")} placeholder="Name and surname" autoComplete="name" />
-                        <Field label="Email for your confirmation" name="email" value={form.email} error={errors.email} onChange={type("email")} placeholder="you@example.com" type="email" autoComplete="email" autoCapitalize="none" />
+                        <Field label="Email for your booking confirmation" name="email" value={form.email} error={errors.email} onChange={type("email")} placeholder="you@example.com" type="email" autoComplete="email" autoCapitalize="none" />
                         <Field label="Phone number" name="phone" value={form.phone} error={errors.phone} onChange={type("phone")} placeholder="078X XXX XXX" type="tel" autoComplete="tel" />
                         {asking ? (
                             <div className={s.field}>
