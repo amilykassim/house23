@@ -305,7 +305,7 @@ export function HouseView({ house, photos }: { house: HouseData; photos: HousePh
         { icon: Trees, label: "Backyard" },
     ]
     const know = [
-        { icon: Clock, title: `In from ${CHECK_IN_TIME}, out by ${CHECKOUT_TIME}`, text: "How arriving and leaving works.", href: "/check-in-check-out" },
+        { icon: Clock, title: "Check-in and check-out", text: `Check in from ${CHECK_IN_TIME} and check out by ${CHECKOUT_TIME}.`, href: "/check-in-check-out" },
         { icon: Leaf, title: "A quiet house", text: "No parties, no smoking inside, quiet from 10:00 PM.", href: "/house-rules" },
         { icon: CalendarDays, title: "Free cancellation up to 7 days before", text: "Half comes back up to 3 days before.", href: "/cancellation-policy" },
         { icon: BookOpen, title: "The house guide", text: "The Wi-Fi, the TV, the oven and the rest.", href: "/house-guide" },

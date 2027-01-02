@@ -210,6 +210,14 @@ test("every information page has the footer, and can be reached from a house's p
     }
 })
 
+test("the check-in row is worded kindly, and its times come from the one place they are kept", () => {
+    const page = read("components/stay/house-view.tsx")
+    assert.ok(page.includes('title: "Check-in and check-out", text: `Check in from ${CHECK_IN_TIME} and check out by ${CHECKOUT_TIME}.`, href: "/check-in-check-out"'))
+    assert.doesNotMatch(page, /In from|, out by/)
+    const t = require("../lib/stay-times.ts")
+    assert.deepEqual([t.CHECK_IN_TIME, t.CHECKOUT_TIME], ["2:00 PM", "11:00 AM"])
+})
+
 test("House 23 shows 78 reviews, and the host's count follows it", () => {
     const { getHouseBySlug } = require("../lib/houses.ts")
     assert.equal(getHouseBySlug("house-23").reviewCount, 78)
