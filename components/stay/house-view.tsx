@@ -8,25 +8,32 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
     ArrowLeft,
+    BedDouble,
     BookOpen,
     CalendarDays,
     Car,
     ChevronRight,
     Clock,
     CookingPot,
+    Croissant,
+    Footprints,
     Gamepad2,
     KeyRound,
+    Landmark,
     Laptop,
     Leaf,
     Lock,
     MapPin,
     Medal,
     MessageCircle,
+    Plane,
     Share,
+    ShoppingBasket,
     Sparkles,
     Star,
     Trees,
     Tv,
+    UtensilsCrossed,
     Wifi,
 } from "lucide-react"
 import { houses, type HouseData, type HousePhoto } from "@/lib/houses"
@@ -45,13 +52,8 @@ import { stayFonts } from "./fonts"
 import PhotoBloom, { PHOTO_SIZES, type PhotoBloomHandle } from "./photo-bloom"
 import s from "./stay.module.css"
 
-const LEAD: Record<string, string> = {
-    "house-23":
-        "An open living space bathed in natural light, with almost floor-to-ceiling windows over the green zone. Wake up to birdsong, walk or jog in a safe neighbourhood, and come home to calm.",
-    "house-22":
-        "A warm, colourful home with an open living and dining area, a full kitchen and a private terrace over the garden. Good linens, blackout curtains, and a game room for the evenings.",
-}
 const WHY_ICONS = { sparkle: KeyRound, location: MapPin, calendar: CalendarDays, lock: Lock, workspace: Laptop, gamepad: Gamepad2 }
+const NEAR_ICONS = { bed: BedDouble, bakery: Croissant, basket: ShoppingBasket, food: UtensilsCrossed, events: Landmark, plane: Plane }
 const REVIEWS_ON_AIRBNB = "https://www.airbnb.com/rooms/1386016117652787910/reviews"
 const HOST_REVIEWS = houses.find((h) => h.slug === "house-23")!.reviewCount
 
@@ -84,7 +86,7 @@ export function HouseView({ house, photos }: { house: HouseData; photos: HousePh
 
     const [booking, setBooking] = useState(false)
     const [bloom, setBloom] = useState<{ start: number } | null>(null)
-    const [list, setList] = useState<"amenities" | "reviews" | "about" | null>(null)
+    const [list, setList] = useState<"amenities" | "reviews" | null>(null)
     const [at, setAt] = useState(0)
     const [solid, setSolid] = useState(false)
     const [leaf, setLeaf] = useState(false)
@@ -385,26 +387,6 @@ export function HouseView({ house, photos }: { house: HouseData; photos: HousePh
                         </a>
                     </div>
 
-                    <p className={s.lead}>{LEAD[house.slug] ?? house.description[0]}</p>
-                    <button type="button" className={`${s.link} ${s.readMore}`} onClick={() => setList("about")}>
-                        Read more
-                    </button>
-
-                    <ul className={s.why}>
-                        {house.highlights.map((h) => {
-                            const Icon = WHY_ICONS[h.icon]
-                            return (
-                                <li key={h.title}>
-                                    <Icon size={26} strokeWidth={1.6} />
-                                    <div>
-                                        <b>{h.title}</b>
-                                        <p>{h.description}</p>
-                                    </div>
-                                </li>
-                            )
-                        })}
-                    </ul>
-
                     <section id="photos" className={s.fanSection}>
                         <h2>Take a look around</h2>
                         <div className={s.fan}>
@@ -421,6 +403,21 @@ export function HouseView({ house, photos }: { house: HouseData; photos: HousePh
                             See all {N} photos
                         </button>
                     </section>
+
+                    <ul className={s.why}>
+                        {house.highlights.map((h) => {
+                            const Icon = WHY_ICONS[h.icon]
+                            return (
+                                <li key={h.title}>
+                                    <Icon size={26} strokeWidth={1.6} />
+                                    <div>
+                                        <b>{h.title}</b>
+                                        <p>{h.description}</p>
+                                    </div>
+                                </li>
+                            )
+                        })}
+                    </ul>
 
                     <section id="amenities">
                         <h2>What this place offers</h2>
@@ -464,12 +461,25 @@ export function HouseView({ house, photos }: { house: HouseData; photos: HousePh
                             <iframe title={`Map of ${house.name}`} loading="lazy" allowFullScreen referrerPolicy="no-referrer-when-downgrade" src={house.mapEmbed} />
                         </div>
                         <ul className={s.near}>
-                            {house.nearbyPlaces.map((p) => (
-                                <li key={p.name}>
-                                    {p.name}
-                                    <span>{p.distance}</span>
-                                </li>
-                            ))}
+                            {house.nearbyPlaces.map((p) => {
+                                const Icon = NEAR_ICONS[p.icon]
+                                const Going = p.type === "walk" ? Footprints : Car
+                                return (
+                                    <li key={p.name}>
+                                        <i>
+                                            <Icon size={23} strokeWidth={1.6} />
+                                        </i>
+                                        <div>
+                                            <b>{p.name}</b>
+                                            <small>{p.about}</small>
+                                        </div>
+                                        <span>
+                                            <Going size={16} strokeWidth={1.7} />
+                                            <em>{p.minutes}</em> min<span className="sr-only"> {p.type}</span>
+                                        </span>
+                                    </li>
+                                )
+                            })}
                         </ul>
                     </section>
 
@@ -627,15 +637,6 @@ export function HouseView({ house, photos }: { house: HouseData; photos: HousePh
                             See them on Airbnb
                         </a>
                     )}
-                </Sheet>
-            )}
-            {list === "about" && (
-                <Sheet label="About this home" onClosed={() => setList(null)}>
-                    {house.description.map((p) => (
-                        <p key={p} className={`${s.body} ${s.para}`}>
-                            {p}
-                        </p>
-                    ))}
                 </Sheet>
             )}
 

@@ -38,7 +38,6 @@
 .wheel i > span { display: block; height: 1.3em; }
 .link { display: flex; align-items: center; justify-content: center; min-height: 48px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .body { line-height: 1.6; color: var(--text); }
-.para + .para { margin-top: 14px; }
 
 /* ---------- the photo ---------- */
 .stage { position: relative; isolation: isolate; background: var(--paper); overflow-x: clip; }
@@ -69,8 +68,6 @@
 .stats .mid b { font-size: 16px; }
 .mid svg { flex: none; }
 .flip { transform: scaleX(-1); }
-.lead { margin-top: 32px; font: 500 23px/1.38 var(--head); text-align: center; text-wrap: pretty; }
-.readMore { width: 100%; }
 .why, .sheet section { margin-top: 52px; }
 .sheet .why { margin-top: 34px; display: grid; gap: 24px; }
 .why li { display: grid; grid-template-columns: 30px 1fr; gap: 20px; }
@@ -102,10 +99,16 @@
 .allReviews { display: grid; gap: 12px; }
 .map { margin-top: 16px; border-radius: 24px; overflow: hidden; aspect-ratio: 1; background: var(--wash); }
 .map iframe { display: block; width: 100%; height: 100%; border: 0; }
-.near { margin-top: 10px; }
-.near li { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
-.near li:last-child { border: 0; }
-.near span { color: var(--soft); white-space: nowrap; }
+.near { display: grid; gap: 22px; margin-top: 26px; }
+.near li { display: flex; align-items: center; gap: 16px; }
+.near i { width: 52px; height: 52px; flex: none; display: grid; place-items: center; border-radius: 16px; background: var(--wash); }
+.near b { display: block; font-weight: 600; line-height: 1.3; }
+.near small { font-size: 14px; color: var(--soft); }
+.near li > span { flex: none; margin-left: auto; font-size: 15px; font-weight: 500; white-space: nowrap; }
+.near li > span svg { display: inline-block; vertical-align: -2.5px; }
+/* as wide as two digits, so the icons, the numbers and "min" each stand in a column */
+.near em { display: inline-block; width: 2ch; margin-left: 7px; font-style: normal; font-variant-numeric: tabular-nums lining-nums; text-align: right; }
+.near li > span svg { color: var(--soft); }
 .meet { display: grid; grid-template-columns: 1.35fr 1fr; align-items: center; gap: 22px; padding: 26px 24px; border-radius: 28px; box-shadow: 0 8px 30px #0000001f, 0 0 0 1px var(--line); }
 .meet > div { display: grid; justify-items: center; }
 .meet strong { margin-top: 10px; font: 600 36px/1.15 var(--head); letter-spacing: -.02em; }
@@ -284,7 +287,6 @@
   .sheet { margin-top: 0; padding: 48px 0 0; border-radius: 0; }
   .sheet h1 { font-size: 60px; }
   .sheet h2 { font-size: 34px; }
-  .lead { font-size: 26px; }
   .offers { display: grid; grid-template-columns: 1fr 1fr; }
   .reviews { margin-inline: 0; padding-inline: 0; scroll-padding-inline: 0; }
   .reviews .review { flex-basis: 46%; }

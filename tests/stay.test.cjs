@@ -210,6 +210,32 @@ test("every information page has the footer, and can be reached from a house's p
     }
 })
 
+test("the words about the house and their Read more are gone; what makes it special, amenities and reviews stay", () => {
+    const page = read("components/stay/house-view.tsx")
+    assert.doesNotMatch(page, /Read more|About this home|s\.lead|house\.description/)
+    for (const kept of ["className={s.stats}", "house.highlights.map", 'id="photos"', 'setList("amenities")', 'setList("reviews")']) assert.ok(page.includes(kept), kept)
+})
+
+test("down the page: the numbers, the photos, what makes it special, then amenities, reviews and the map", () => {
+    const page = read("components/stay/house-view.tsx")
+    const at = ["className={s.stats}", 'id="photos"', "className={s.why}", 'id="amenities"', 'id="reviews"', 'id="location"'].map((x) => page.indexOf(x))
+    assert.ok(at.every((x) => x > 0))
+    assert.deepEqual(at, [...at].sort((a, b) => a - b))
+})
+
+test("places nearby: nearest first, each with a picture and a few words; Velvet Boutique by its short name, and no beach", () => {
+    const { getHouseBySlug } = require("../lib/houses.ts")
+    const row = (slug) => getHouseBySlug(slug).nearbyPlaces.map((p) => `${p.name}, ${p.minutes} min ${p.type}`)
+    const both = ["Velvet Boutique, 2 min walk", "Lamane Bakery and Cafe, 4 min drive", "Kigali Convention Center, 13 min drive", "Kigali International Airport, 14 min drive"]
+    assert.deepEqual(row("house-22"), both)
+    assert.deepEqual(row("house-23"), [...both.slice(0, 2), "Simba Supermarket, 7 min drive", "Luma & Lua Restaurant, 12 min drive", ...both.slice(2)])
+    // the minutes stand in a column two digits wide, so the icons before them line up
+    assert.match(read("components/stay/house-view.tsx"), /<em>\{p\.minutes\}<\/em> min/)
+    assert.match(read("components/stay/stay.module.css"), /\.near em \{[^}]*width: 2ch;[^}]*tabular-nums[^}]*text-align: right/)
+    const icons = read("components/stay/house-view.tsx").match(/const NEAR_ICONS = \{([^}]+)\}/)[1]
+    for (const p of getHouseBySlug("house-23").nearbyPlaces) assert.ok(p.about && icons.includes(`${p.icon}:`), p.name)
+})
+
 test("the check-in row is worded kindly, and its times come from the one place they are kept", () => {
     const page = read("components/stay/house-view.tsx")
     assert.ok(page.includes('title: "Check-in and check-out", text: `Check in from ${CHECK_IN_TIME} and check out by ${CHECKOUT_TIME}.`, href: "/check-in-check-out"'))

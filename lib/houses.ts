@@ -29,9 +29,12 @@ export interface HouseData {
         description: string
         icon: "sparkle" | "location" | "calendar" | "lock" | "workspace" | "gamepad"
     }[]
+    /** Nearest first */
     nearbyPlaces: {
         name: string
-        distance: string
+        about: string
+        icon: "bed" | "bakery" | "basket" | "food" | "events" | "plane"
+        minutes: number
         type: "walk" | "drive"
     }[]
     areaDescription: string
@@ -105,12 +108,12 @@ export const houses: HouseData[] = [
             },
         ],
         nearbyPlaces: [
-            { name: "Velvet Boutique Hotel Beach Access", distance: "2 min walk", type: "walk" },
-            { name: "Lamane Bakery and Cafe", distance: "4 min drive", type: "drive" },
-            { name: "Simba Supermarket", distance: "7 min drive", type: "drive" },
-            { name: "Kigali Convention Center", distance: "13 min drive", type: "drive" },
-            { name: "Kigali International Airport", distance: "14 min drive", type: "drive" },
-            { name: "Luma & Lua Restaurant", distance: "12 min drive", type: "drive" },
+            { name: "Velvet Boutique", about: "Boutique hotel", icon: "bed", minutes: 2, type: "walk" },
+            { name: "Lamane Bakery and Cafe", about: "Bakery and café", icon: "bakery", minutes: 4, type: "drive" },
+            { name: "Simba Supermarket", about: "Groceries", icon: "basket", minutes: 7, type: "drive" },
+            { name: "Luma & Lua Restaurant", about: "Lunch and dinner", icon: "food", minutes: 12, type: "drive" },
+            { name: "Kigali Convention Center", about: "Events and conferences", icon: "events", minutes: 13, type: "drive" },
+            { name: "Kigali International Airport", about: "Flights", icon: "plane", minutes: 14, type: "drive" },
         ],
         areaDescription:
             "Nestled in the vibrant city of Kigali, Velstays House 23 offers the perfect blend of seclusion and accessibility. Enjoy local attractions, cultural experiences, and proximity to acclaimed restaurants while staying in your own private paradise.",
@@ -223,10 +226,10 @@ export const houses: HouseData[] = [
             },
         ],
         nearbyPlaces: [
-            { name: "Velvet Boutique Hotel Beach Access", distance: "2 min walk", type: "walk" },
-            { name: "Lamane Bakery and Cafe", distance: "4 min drive", type: "drive" },
-            { name: "Kigali Convention Center", distance: "13 min drive", type: "drive" },
-            { name: "Kigali International Airport", distance: "14 min drive", type: "drive" },
+            { name: "Velvet Boutique", about: "Boutique hotel", icon: "bed", minutes: 2, type: "walk" },
+            { name: "Lamane Bakery and Cafe", about: "Bakery and café", icon: "bakery", minutes: 4, type: "drive" },
+            { name: "Kigali Convention Center", about: "Events and conferences", icon: "events", minutes: 13, type: "drive" },
+            { name: "Kigali International Airport", about: "Flights", icon: "plane", minutes: 14, type: "drive" },
         ],
         areaDescription:
             "Located in the heart of Kigali, Velstays House 22 offers easy access to the city's best attractions while providing a peaceful retreat. The neighborhood is safe, walkable, and full of character.",
