@@ -63,6 +63,18 @@ test("the landing page is the two-homes design, with no amber left in the websit
     assert.equal(palette(":root")["--primary"], "oklch(0.55 0.15 25)")
 })
 
+test("the landing page's top bar holds the city, once, and no dark mode button", () => {
+    const src = read("components/landing-hero.tsx")
+    assert.ok(!src.includes("ThemeToggle"))
+    assert.equal(src.split("Kigali, Rwanda").length, 2)
+    const bar = src.split("{/* Top bar */}")[1].split("{/* Hero content */}")[0]
+    assert.ok(bar.includes("Kigali, Rwanda"))
+})
+
+test("guard: the other pages' header keeps the dark mode button, on desktop and phone", () => {
+    assert.equal(read("components/header.tsx").split("<ThemeToggle />").length, 3)
+})
+
 test("the back office's heading fonts do not follow the website's", () => {
     assert.match(css(), /html\.light \.admin-motion \{\s*--font-serif: var\(--font-sans\);/)
 })

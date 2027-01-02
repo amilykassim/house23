@@ -7,7 +7,6 @@ import { motion, useMotionValue, useSpring, useTransform } from "motion/react"
 import { Star, ArrowUpRight } from "lucide-react"
 import { houses } from "@/lib/houses"
 import { rememberCard } from "@/components/stay/fly"
-import { ThemeToggle } from "@/components/theme-toggle"
 import { SlidingHighlight } from "@/components/sliding-highlight"
 import { AmbientSoundToggle } from "@/components/ambient-sound"
 
@@ -339,26 +338,20 @@ export function LandingHero() {
             <SlidingHighlight delay={0.8}>Velstays</SlidingHighlight>
           </span>
         </motion.div>
-        <motion.div
+        {/* The negative margin takes back the letter spacing after the last letter */}
+        <motion.p
+          className="text-gray-400 dark:text-white/30 text-xs sm:text-sm tracking-[0.3em] -mr-[0.3em] uppercase font-medium whitespace-nowrap"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.6, delay: 0.3 }}
         >
-          <ThemeToggle />
-        </motion.div>
+          Kigali, Rwanda
+        </motion.p>
       </div>
 
       {/* Hero content */}
       <div className="relative z-10 flex flex-col items-center justify-center min-h-[calc(100dvh-5rem)] px-6 sm:px-10 lg:px-16">
         <div className="text-center mb-10 sm:mb-14">
-          <motion.p
-            className="text-gray-400 dark:text-white/30 text-xs sm:text-sm tracking-[0.3em] uppercase font-medium mb-4"
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, delay: 0.2 }}
-          >
-            Kigali, Rwanda
-          </motion.p>
           <motion.h1
             className="font-serif text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-semibold text-gray-900 dark:text-white tracking-tight leading-[1.1]"
             initial={{ opacity: 0, y: 20 }}
