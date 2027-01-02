@@ -272,6 +272,29 @@ test("House 23 shows 78 reviews, and the host's count follows it", () => {
     assert.match(read("components/stay/house-view.tsx"), /<dd>\{HOST_REVIEWS\}<\/dd>/)
 })
 
+const hostPart = () => {
+    const page = read("components/stay/house-view.tsx")
+    const from = page.indexOf("<h2>Meet your host</h2>")
+    return page.slice(from, page.indexOf("</section>", from))
+}
+
+test("control: the host's facts and WhatsApp link are as before", () => {
+    const part = hostPart()
+    for (const fact of ["<strong>Deborah</strong>", "Superhost", "4.95 <Star", "<dd>2+</dd>", "<dt>Years hosting</dt>"]) assert.ok(part.includes(fact), fact)
+    assert.ok(part.includes('href={`https://wa.me/${WHATSAPP_NUMBER}`} target="_blank" rel="noopener noreferrer"'))
+})
+
+test("the host is one flat panel, with the message button inside it and no quote", () => {
+    const panel = hostPart().slice(hostPart().indexOf("<div className={s.meet}>"))
+    const inside = panel.slice(0, panel.lastIndexOf("</div>"))
+    assert.match(inside, /Message Deborah/)
+    assert.doesNotMatch(hostPart(), /I’m always available|<p/)
+    const css = read("components/stay/stay.module.css")
+    const meet = css.match(/^\.meet \{([^}]*)\}/m)[1]
+    assert.match(meet, /background: var\(--wash\)/)
+    assert.doesNotMatch(meet, /box-shadow/)
+})
+
 test("reviews and amenities are the ones shown before; House 22 has its game room and none of House 23's reviews", () => {
     const { reviewsFor } = require("../lib/reviews.ts")
     const { amenitiesFor, amenityCount, NOT_INCLUDED } = require("../lib/amenities.ts")

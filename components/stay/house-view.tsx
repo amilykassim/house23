@@ -497,16 +497,17 @@ export function HouseView({ house, photos }: { house: HouseData; photos: HousePh
                     <section>
                         <h2>Meet your host</h2>
                         <div className={s.meet}>
-                            <div>
-                                <span className={s.face}>
+                            <header>
+                                <span className={s.face} aria-hidden="true">
                                     D
-                                    <i>
-                                        <Medal size={17} />
-                                    </i>
                                 </span>
-                                <strong>Deborah</strong>
-                                <small>Superhost</small>
-                            </div>
+                                <div>
+                                    <strong>Deborah</strong>
+                                    <small>
+                                        <Medal size={16} strokeWidth={1.9} aria-hidden="true" /> Superhost
+                                    </small>
+                                </div>
+                            </header>
                             <dl>
                                 <div>
                                     <dd>{HOST_REVIEWS}</dd>
@@ -514,7 +515,7 @@ export function HouseView({ house, photos }: { house: HouseData; photos: HousePh
                                 </div>
                                 <div>
                                     <dd>
-                                        4.95 <Star size={15} fill="currentColor" />
+                                        4.95 <Star size={14} fill="currentColor" aria-hidden="true" />
                                     </dd>
                                     <dt>Rating</dt>
                                 </div>
@@ -523,13 +524,10 @@ export function HouseView({ house, photos }: { house: HouseData; photos: HousePh
                                     <dt>Years hosting</dt>
                                 </div>
                             </dl>
+                            <a className={s.soft} href={`https://wa.me/${WHATSAPP_NUMBER}`} target="_blank" rel="noopener noreferrer">
+                                <MessageCircle size={19} /> Message Deborah
+                            </a>
                         </div>
-                        <p className={`${s.body} ${s.hostWords}`}>
-                            “I’m always available by message for any question. For anything urgent you can call me, and a caretaker nearby can help at the house.”
-                        </p>
-                        <a className={s.soft} href={`https://wa.me/${WHATSAPP_NUMBER}`} target="_blank" rel="noopener noreferrer">
-                            <MessageCircle size={19} /> Message Deborah
-                        </a>
                     </section>
 
                     <section>
