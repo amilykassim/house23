@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation"
 import { Header } from "@/components/header"
-import { Footer } from "@/components/footer"
+import { StayFoot } from "@/components/stay/foot"
 import { HouseView } from "@/components/stay/house-view"
 import { getHouseBySlug, getAllHouseSlugs } from "@/lib/houses"
 import { getOrderedPhotos } from "@/lib/photo-order"
@@ -59,10 +59,7 @@ export default async function HousePage({ params }: HousePageProps) {
                 <Header />
             </div>
             <HouseView key={house.slug} house={house} photos={allPhotos} />
-            {/* room for the booking bar at the foot of a phone */}
-            <div className="bg-muted dark:bg-card pb-32 min-[900px]:pb-0">
-                <Footer />
-            </div>
+            <StayFoot />
         </main>
     )
 }

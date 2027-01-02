@@ -184,6 +184,21 @@ test("guard: the house page's styles can't reach the back office", () => {
     for (const f of admin) assert.doesNotMatch(read(`app/admin/${f}`), /components\/stay\//, String(f))
 })
 
+test("a house's page ends with two quiet lines: the name, WhatsApp and Instagram", () => {
+    const page = read("app/house/[slug]/page.tsx")
+    assert.match(page, /<StayFoot \/>/)
+    assert.doesNotMatch(page, /components\/footer/)
+    const foot = read("components/stay/foot.tsx")
+    assert.match(foot, /<p>Velstays · Kigali<\/p>/)
+    assert.deepEqual([...foot.matchAll(/href=(\S+|\{`[^`]+`\})/g)].map((m) => m[1]), ["{`https://wa.me/${WHATSAPP_NUMBER}`}", '"https://www.instagram.com/velstays/"'])
+    assert.equal(stay.WHATSAPP_NUMBER, "250788459885")
+})
+
+test("the information pages keep the full footer, the only way to Privacy, Terms and FAQ", () => {
+    for (const p of ["cancellation-policy", "check-in-check-out", "faq", "house-guide", "house-rules", "privacy-policy", "terms-of-service"]) assert.match(read(`app/${p}/page.tsx`), /<Footer \/>/, p)
+    for (const h of ["/privacy-policy", "/terms-of-service", "/faq", "/house-guide"]) assert.ok(read("components/footer.tsx").includes(h), h)
+})
+
 test("House 23 shows 78 reviews, and the host's count follows it", () => {
     const { getHouseBySlug } = require("../lib/houses.ts")
     assert.equal(getHouseBySlug("house-23").reviewCount, 78)
